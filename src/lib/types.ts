@@ -1,0 +1,3 @@
+export type Item={id:string;src?:string;title:string;full?:string;year?:number|null;kind?:string;season?:string;poster?:string;latest?:string|null};
+export type Row={src:string;cat:string;title:string;items:Item[]};
+export type Detail={src:string;title:string;full:string;year?:number|null;kind:string;imdb?:string;plot?:string;groups:{head:string;season?:string;quality?:string;size?:string;k:string;zip?:boolean}[];meta?:{name?:string;poster?:string;background?:string;description?:string;genres?:string[];cast?:string[];director?:string;rating?:string;runtime?:string;videos?:{s:string;e:string;name:string;thumb:string;released?:string}[]}};
