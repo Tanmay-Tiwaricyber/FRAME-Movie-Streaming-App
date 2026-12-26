@@ -3827,3 +3827,44 @@ body {
   border-color: rgba(239, 68, 68, 0.5);
   background: rgba(239, 68, 68, 0.14);
 }
+
+
+/* ==========================================================================
+   Similar Titles Section on Movie Detail Page
+   ========================================================================== */
+.ag-similar-section {
+  margin: 28px 0 32px;
+  padding: 20px;
+  border-radius: 20px;
+  background: var(--jh-bg-elevated);
+  border: 1px solid var(--jh-border);
+}
+
+.ag-similar-section .ag-similar-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.ag-similar-section .ag-similar-head h2 {
+  margin: 4px 0 0;
+  font: 800 22px var(--jh-font-display);
+  color: var(--jh-text);
+}
+
+.ag-similar-section .ag-similar-head a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: 600 13px var(--jh-font-sans);
+  color: var(--jh-blue-bright);
+  white-space: nowrap;
+}
+
+.ag-similar-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--jh-muted);
+}

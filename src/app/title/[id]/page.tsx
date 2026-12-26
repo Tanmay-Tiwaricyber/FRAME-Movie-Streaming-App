@@ -30,7 +30,7 @@ export default function TitlePage() {
   const [posterFailed, setPosterFailed] = useState(false);
   const [rating, setRating] = useState(0);
   const [logged, setLogged] = useState(false);
-  const [detailTab, setDetailTab] = useState('Info');
+  const [detailTab, setDetailTab] = useState('Similar');
   const [toast, setToast] = useState('');
   const [progress, setProgress] = useState<WatchProgressEntry | null>(null);
 
@@ -41,6 +41,7 @@ export default function TitlePage() {
   const [noteRevealed, setNoteRevealed] = useState(false);
   const [trailerOpen, setTrailerOpen] = useState(false);
   const [similarItems, setSimilarItems] = useState<Item[]>([]);
+  const [similarLoading, setSimilarLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -67,19 +68,44 @@ export default function TitlePage() {
         setSaved(false);
       }
 
-      // Fetch similar titles based on first genre or kind
-      const genre = data?.meta?.genres?.[0]?.toLowerCase() || '';
-      const qs = new URLSearchParams();
-      if (genre) qs.set('genre', genre);
-      else if (data?.kind) qs.set('type', data.kind);
-      fetch(`/api/v1/browse?${qs}`)
-        .then((r) => (r.ok ? r.json() : { items: [] }))
-        .then((resData) => {
+      // Fetch similar titles with smart genre normalization + type + home fallbacks
+      const rawGenre = (data?.meta?.genres?.[0] || '').toLowerCase();
+      const genreSlug = rawGenre.includes('sci') ? 'sci-fi'
+        : rawGenre.includes('action') ? 'action'
+          : rawGenre.includes('comedy') ? 'comedy'
+            : rawGenre.includes('drama') ? 'drama'
+              : rawGenre.includes('thriller') ? 'thriller'
+                : rawGenre.includes('horror') ? 'horror'
+                  : rawGenre.includes('roman') ? 'romance'
+                    : rawGenre.includes('anim') ? 'animation'
+                      : rawGenre.includes('crime') ? 'crime'
+                        : '';
+      const kindParam = data?.kind || '';
+      setSimilarLoading(true);
+      Promise.all([
+        genreSlug ? fetch(`/api/v1/browse?genre=${encodeURIComponent(genreSlug)}`).then(r => r.ok ? r.json() : { items: [] }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
+        kindParam ? fetch(`/api/v1/browse?type=${encodeURIComponent(kindParam)}`).then(r => r.ok ? r.json() : { items: [] }).catch(() => ({ items: [] })) : Promise.resolve({ items: [] }),
+        fetch('/api/v1/home').then(r => r.ok ? r.json() : { rows: [] }).catch(() => ({ rows: [] })),
+      ])
+        .then(([genreRes, typeRes, homeRes]) => {
           if (!active) return;
-          const items = ((resData?.items || []) as Item[]).filter((item) => item.id !== id).slice(0, 6);
-          setSimilarItems(items);
+          const pool: Item[] = [
+            ...((genreRes?.items || []) as Item[]),
+            ...((typeRes?.items || []) as Item[]),
+            ...(((homeRes?.rows || []) as { items?: Item[] }[]).flatMap(r => r.items || [])),
+          ];
+          const seen = new Set<string>();
+          const deduped: Item[] = [];
+          for (const item of pool) {
+            if (!item?.id || item.id === id || seen.has(item.id)) continue;
+            seen.add(item.id);
+            deduped.push(item);
+          }
+          setSimilarItems(deduped.slice(0, 12));
         })
-        .catch(() => undefined);
+        .finally(() => {
+          if (active) setSimilarLoading(false);
+        });
     }).catch(err => {
       if (active) setError(err instanceof Error ? err.message : 'Could not load this title.');
     });
@@ -273,18 +299,24 @@ export default function TitlePage() {
         </div>
       )}
 
-      <nav className="lb-detail-tabs" aria-label="Title sections">{['Info',...(meta.cast?.length ? ['Cast'] : []),'Similar'].map(value => <button type="button" className={detailTab === value ? 'active' : ''} key={value} onClick={() => { setDetailTab(value); const target = value === 'Cast' ? 'lb-cast' : value === 'Similar' ? 'lb-similar' : 'lb-title-info'; document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}>{value}</button>)}</nav>
-      <section className="lb-title-info" id="lb-title-info" aria-label="Title information"><div className="lb-title-section-heading"><span className="lb-eyebrow">ABOUT THIS TITLE</span><h2>{meta.name || detail.title}</h2></div><p>{meta.description || detail.plot || 'A story worth discovering.'}</p></section>
-      {!!meta.cast?.length && <section className="lb-cast-section" id="lb-cast"><div className="lb-title-section-heading"><span className="lb-eyebrow">THE PEOPLE IN THE STORY</span><h2>Cast</h2></div><div className="lb-cast-row">{meta.cast.slice(0,8).map((name,index)=><div className="lb-cast-person" key={name}><span className={`lb-cast-avatar cast-${index % 4}`}>{name.split(/\s+/).map(part=>part[0]).slice(0,2).join('')}</span><b>{name}</b><small>Cast</small></div>)}</div></section>}
-      <section className="lb-title-similar" id="lb-similar">
+      <section className="ag-similar-section" id="lb-similar" aria-label="Similar titles">
         <div className="ag-similar-head">
-          <div><span className="lb-eyebrow">MORE STORIES TO DISCOVER</span><h2>Similar Titles</h2></div>
-          <Link href="/explore">Explore catalog <ChevronRight size={15}/></Link>
+          <div>
+            <span className="lb-eyebrow">MORE LIKE { (meta.name || detail.title).toUpperCase() }</span>
+            <h2>Similar Titles</h2>
+          </div>
+          <Link href={meta.genres?.[0] ? `/explore?genre=${encodeURIComponent(meta.genres[0].toLowerCase())}` : '/explore'}>
+            Explore more <ChevronRight size={15}/>
+          </Link>
         </div>
-        {similarItems.length > 0 && (
+        {similarLoading ? (
+          <div className="lb-loading"><i /> Finding similar titles…</div>
+        ) : similarItems.length > 0 ? (
           <div className="ag-poster-rail ag-similar-rail">
             {similarItems.map((item, idx) => <PosterCard item={item} key={item.id} index={idx} />)}
           </div>
+        ) : (
+          <p className="ag-similar-empty">No similar titles available right now.</p>
         )}
       </section>
 
