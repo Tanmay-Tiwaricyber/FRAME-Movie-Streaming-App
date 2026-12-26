@@ -392,3 +392,38 @@
   background: rgba(56, 199, 178, 0.16);
   color: #ffffff;
 }
+
+.ag-curated-player-menu {
+  max-height: min(74vh, 480px);
+  overflow-y: auto;
+}
+
+.ag-player-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding-bottom: 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ag-player-quick-grid button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 50px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
+  font: 600 10px var(--sans);
+  cursor: pointer;
+}
+
+.ag-player-quick-grid button:hover {
+  background: rgba(56, 199, 178, 0.16);
+  border-color: rgba(56, 199, 178, 0.45);
+  color: #ffffff;
+}

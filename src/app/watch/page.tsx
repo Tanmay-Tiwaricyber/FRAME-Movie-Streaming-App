@@ -8,8 +8,8 @@ import '../remote.css';
 import {
   ArrowDownToLine, ArrowLeft, ArrowUpRight, Captions, Check, ChevronLeft, ChevronRight,
   CircleAlert, Clapperboard, Download, ExternalLink, FastForward, Keyboard, Languages, LoaderCircle,
-  Lock, Maximize2, Minimize2, Monitor, MonitorPlay, Moon, PictureInPicture2, Play,
-  Radio, RefreshCw, RotateCcw, RotateCw, Settings2, SkipForward, Unlock, Users,
+  Lock, Maximize2, Menu, Minimize2, Monitor, MonitorPlay, Moon, PictureInPicture2, Play,
+  Radio, RefreshCw, RotateCcw, RotateCw, SkipForward, Unlock, Users,
   Volume2, VolumeX, X,
 } from 'lucide-react';
 import {
@@ -26,6 +26,16 @@ type ApiError = { error?: string };
 
 function slugify(value: string) {
   return value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/g, '') || 'watch';
+}
+
+async function safeJson<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    const clean = text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    throw new Error(clean || `Server returned an unexpected response (${res.status}).`);
+  }
 }
 
 function WatchContent() {
@@ -113,11 +123,11 @@ function WatchContent() {
     setError('');
     Promise.all([
       fetch(`/api/v1/episodes?k=${encodeURIComponent(groupKey)}`).then(async (res) => {
-        const data = await res.json() as { items?: Episode[] } & ApiError;
+        const data = await safeJson<{ items?: Episode[] } & ApiError>(res);
         if (!res.ok || data.error) throw new Error(data.error || 'Could not find sources for this version.');
         return data.items || [];
       }),
-      titleId ? fetch(`/api/v1/title/${encodeURIComponent(titleId)}`).then((res) => res.json()).catch(() => null) : Promise.resolve(null),
+      titleId ? fetch(`/api/v1/title/${encodeURIComponent(titleId)}`).then((res) => safeJson<{ meta?: { name?: string; poster?: string }; title?: string; kind?: string }>(res)).catch(() => null) : Promise.resolve(null),
     ]).then(([items, detail]) => {
       if (!alive) return;
       setEpisodes(items);
@@ -155,18 +165,25 @@ function WatchContent() {
   const jumpPlayback = useCallback((seconds: number) => {
     const video = videoRef.current;
     if (!video) return;
-    const end = Number.isFinite(video.duration) ? video.duration : Number.POSITIVE_INFINITY;
-    video.currentTime = Math.max(0, Math.min(end, video.currentTime + seconds));
+    const hasDuration = Number.isFinite(video.duration) && video.duration > 1;
+    const maxTime = hasDuration ? Math.max(0, video.duration - 0.5) : Number.POSITIVE_INFINITY;
+    const wasPlaying = !video.paused;
+    video.currentTime = Math.max(0, Math.min(maxTime, video.currentTime + seconds));
+    if (wasPlaying || autoPlay) {
+      void video.play().catch(() => undefined);
+    }
     showFeedback(seconds < 0 ? `${seconds}s` : `+${seconds}s`);
-  }, [showFeedback]);
+  }, [autoPlay, showFeedback]);
 
   const triggerSkipIntro = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
-    const end = Number.isFinite(video.duration) ? video.duration : Number.POSITIVE_INFINITY;
-    video.currentTime = Math.min(end, video.currentTime + skipIntroSeconds);
+    const hasDuration = Number.isFinite(video.duration) && video.duration > 1;
+    const maxTime = hasDuration ? Math.max(0, video.duration - 0.5) : Number.POSITIVE_INFINITY;
+    video.currentTime = Math.min(maxTime, video.currentTime + skipIntroSeconds);
     setIntroSkipped(true);
     setShowSkipIntro(false);
+    void video.play().catch(() => undefined);
     showFeedback(`Skipped Intro (+${skipIntroSeconds}s)`);
   }, [skipIntroSeconds, showFeedback]);
   const toggleFullscreen = useCallback(async () => {
@@ -459,10 +476,15 @@ function WatchContent() {
     setResolving(true);
     try {
       const res = await fetch(`/api/v1/resolve?k=${encodeURIComponent(host.k)}`);
-      const data = await res.json() as { options?: Option[] } & ApiError;
+      const data = await safeJson<{ options?: Option[] } & ApiError>(res);
       if (!res.ok || data.error) throw new Error(data.error || 'That host could not be opened. Try another source.');
-      setOptions(data.options || []);
-      if (!data.options?.length) setError('This host has no playback options right now. Try another host.');
+      const resolved = data.options || [];
+      setOptions(resolved);
+      if (!resolved.length) {
+        setError('This host has no playback options right now. Try another host.');
+      } else {
+        void startStream(resolved[0]);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not resolve this host.');
     } finally {
@@ -485,7 +507,7 @@ function WatchContent() {
     syncAppliedRef.current = false;
     try {
       const res = await fetch(`/api/v1/go?k=${encodeURIComponent(option.ks)}&m=u`);
-      const data = await res.json() as { url?: string } & ApiError;
+      const data = await safeJson<{ url?: string } & ApiError>(res);
       if (!res.ok || data.error || !data.url) throw new Error(data.error || 'The source link could not be opened. Try another playback option.');
       setPlayerUrl(data.url);
     } catch (err) {
@@ -502,7 +524,7 @@ function WatchContent() {
     try {
       const query = new URLSearchParams({ k: option.ks, bad: failedUrl });
       const res = await fetch(`/api/v1/stream?${query}`);
-      const data = await res.json() as { t?: string; gw?: string } & ApiError;
+      const data = await safeJson<{ t?: string; gw?: string } & ApiError>(res);
       if (!res.ok || data.error || !data.t || !data.gw) throw new Error(data.error || 'The relay could not start. Try another host or use Download.');
       setPlayerMode('gateway');
       const gateway = data.gw.endsWith('/') ? data.gw.slice(0, -1) : data.gw;
@@ -530,7 +552,7 @@ function WatchContent() {
     setDownloadUrl('');
     try {
       const res = await fetch(`/api/v1/go?k=${encodeURIComponent(option.ks)}&m=u`);
-      const data = await res.json() as { url?: string } & ApiError;
+      const data = await safeJson<{ url?: string } & ApiError>(res);
       if (!res.ok || data.error || !data.url) throw new Error(data.error || 'The download link could not be prepared. Try again or choose another source.');
       setDownloadUrl(data.url);
     } catch (err) {
@@ -697,6 +719,14 @@ function WatchContent() {
                   videoRef.current.currentTime = syncTimeParam;
                   showFeedback(`Synced to ${formatPlaybackTime(syncTimeParam)}`);
                 }
+                if (autoPlay && videoRef.current?.paused) {
+                  void videoRef.current.play().catch(() => undefined);
+                }
+              }}
+              onSeeked={() => {
+                if (autoPlay && videoRef.current?.paused) {
+                  void videoRef.current.play().catch(() => undefined);
+                }
               }}
               onLoadedMetadata={syncVideoAudioTracks}
               onTimeUpdate={handleVideoTimeUpdate}
@@ -770,80 +800,70 @@ function WatchContent() {
 
             <div className="player-settings-anchor">
               <div className="player-top-actions">
-                <button
-                  type="button"
-                  className={`player-settings-trigger ${screenLocked ? 'is-locked' : ''}`}
-                  aria-label={screenLocked ? 'Unlock player controls' : 'Lock player controls'}
-                  title={screenLocked ? 'Unlock screen' : 'Lock screen'}
-                  onClick={() => setScreenLocked((v) => !v)}
-                >
-                  {screenLocked ? <Lock size={16}/> : <Unlock size={16}/>}
-                </button>
-                {!screenLocked && (
-                  <>
-                    <button type="button" className="player-settings-trigger" aria-label="Watch Together sync link" title="Watch Together sync link" onClick={() => void copyWatchTogetherLink()}><Users size={16}/></button>
-                    <button type="button" className="player-settings-trigger" aria-label="Audio track and language" title="Change audio track / language" aria-expanded={audioOpen} onClick={() => { setAudioOpen(v => !v); setSettingsOpen(false); }}><Languages size={16}/><span>Audio</span></button>
-                    <button type="button" className="player-settings-trigger" aria-label="Load subtitle file" title="Load .vtt / .srt subtitles" onClick={() => subInputRef.current?.click()}><Captions size={16}/></button>
-                    <input ref={subInputRef} type="file" accept=".vtt,.srt,text/vtt" hidden onChange={handleSubtitleUpload} />
-                    <button type="button" className="player-settings-trigger" aria-label={isMuted ? 'Unmute' : 'Mute'} title={isMuted ? 'Unmute (M)' : 'Mute (M)'} onClick={toggleMute}>{isMuted ? <VolumeX size={16}/> : <Volume2 size={16}/>}</button>
-                    <button type="button" className="player-settings-trigger player-pip-trigger" aria-label="Picture in Picture" title="Picture-in-Picture (P)" onClick={() => void togglePiP()}><PictureInPicture2 size={16}/></button>
-                    <button type="button" className="player-settings-trigger player-theater-trigger" aria-label={theaterMode ? 'Exit theater mode' : 'Theater mode'} title={theaterMode ? 'Exit theater (T)' : 'Theater mode (T)'} onClick={() => setTheaterMode(v => !v)}><Monitor size={16}/></button>
-                    <button type="button" className="player-settings-trigger player-fullscreen-trigger" aria-label={isFullscreen ? 'Exit fullscreen' : 'View fullscreen'} title={isFullscreen ? 'Exit fullscreen (F)' : 'View fullscreen (F)'} onClick={() => void toggleFullscreen()}>{isFullscreen ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}<span>{isFullscreen ? 'Exit' : 'Fullscreen'}</span></button>
-                    <button type="button" className="player-settings-trigger" aria-expanded={settingsOpen} aria-label="Open player settings" onClick={() => setSettingsOpen(value => !value)}><Settings2 size={16}/><span>Settings</span></button>
-                  </>
+                <input ref={subInputRef} type="file" accept=".vtt,.srt,text/vtt" hidden onChange={handleSubtitleUpload} />
+                {screenLocked ? (
+                  <button
+                    type="button"
+                    className="player-settings-trigger is-locked"
+                    aria-label="Unlock player controls"
+                    title="Unlock screen"
+                    onClick={() => setScreenLocked(false)}
+                  >
+                    <Lock size={16} />
+                    <span>Unlock</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="player-settings-trigger"
+                    aria-expanded={settingsOpen}
+                    aria-label="Open player menu"
+                    onClick={() => setSettingsOpen((value) => !value)}
+                  >
+                    {settingsOpen ? <X size={17} /> : <Menu size={17} />}
+                    <span>Menu</span>
+                  </button>
                 )}
               </div>
-              {audioOpen && !screenLocked && (
-                <div className="player-settings-menu" role="group" aria-label="Audio tracks and languages">
-                  <div className="player-settings-heading">
-                    <span>AUDIO / LANGUAGE</span>
-                    <button type="button" onClick={() => setAudioOpen(false)} aria-label="Close audio menu"><X size={15}/></button>
-                  </div>
-                  {audioTracks.length > 0 ? (
-                    <div className="ag-audio-track-list">
-                      {audioTracks.map((track) => (
-                        <button
-                          key={track.index}
-                          type="button"
-                          className={`ag-audio-track-btn ${track.enabled ? 'active' : ''}`}
-                          onClick={() => switchEmbeddedAudioTrack(track.index)}
-                        >
-                          <span>{track.label}{track.lang ? ` (${track.lang.toUpperCase()})` : ''}</span>
-                          {track.enabled && <Check size={14} />}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="player-setting-row">
-                      <span><b>Embedded audio</b><small>Browser exposes single track</small></span>
-                    </div>
-                  )}
-                  {options.length > 1 && (
-                    <label className="player-setting-row player-source-setting">
-                      <span><b>Audio stream</b><small>Switch dubbed / dual-audio source</small></span>
-                      <select
-                        value={activeOption?.ks || ''}
-                        onChange={(event) => {
-                          const opt = options.find((item) => item.ks === event.target.value);
-                          if (opt) { void startStream(opt); setAudioOpen(false); }
-                        }}
-                        aria-label="Audio stream source"
-                      >
-                        {options.map((opt, idx) => {
-                          const lang = extractAudioLanguage(opt.name);
-                          return (
-                            <option key={`aud-${opt.ks}-${idx}`} value={opt.ks}>
-                              {lang ? `[${lang}] ` : ''}{opt.name}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </label>
-                  )}
+              {settingsOpen && !screenLocked && <div className="player-settings-menu ag-curated-player-menu" role="group" aria-label="Player controls and settings">
+                <div className="player-settings-heading"><span>PLAYER CONTROLS</span><button type="button" onClick={() => setSettingsOpen(false)} aria-label="Close player menu"><X size={15}/></button></div>
+                <div className="ag-player-quick-grid">
+                  <button type="button" onClick={() => { void toggleFullscreen(); setSettingsOpen(false); }}>
+                    {isFullscreen ? <Minimize2 size={15}/> : <Maximize2 size={15}/>}
+                    <span>{isFullscreen ? 'Exit Full' : 'Fullscreen'}</span>
+                  </button>
+                  <button type="button" onClick={() => { void togglePiP(); setSettingsOpen(false); }}>
+                    <PictureInPicture2 size={15}/><span>PiP</span>
+                  </button>
+                  <button type="button" className="player-theater-trigger" onClick={() => setTheaterMode(v => !v)}>
+                    <Monitor size={15}/><span>{theaterMode ? 'Normal' : 'Theater'}</span>
+                  </button>
+                  <button type="button" onClick={toggleMute}>
+                    {isMuted ? <VolumeX size={15}/> : <Volume2 size={15}/>}
+                    <span>{isMuted ? 'Unmute' : 'Mute'}</span>
+                  </button>
+                  <button type="button" onClick={() => { setScreenLocked(true); setSettingsOpen(false); }}>
+                    <Unlock size={15}/><span>Lock</span>
+                  </button>
+                  <button type="button" onClick={() => { void copyWatchTogetherLink(); setSettingsOpen(false); }}>
+                    <Users size={15}/><span>Sync Link</span>
+                  </button>
                 </div>
-              )}
-              {settingsOpen && !screenLocked && <div className="player-settings-menu" role="group" aria-label="Player settings">
-                <div className="player-settings-heading"><span>PLAYER SETTINGS</span><button type="button" onClick={() => setSettingsOpen(false)} aria-label="Close player settings"><X size={15}/></button></div>
+                {audioTracks.length > 0 && (
+                  <div className="ag-audio-track-list">
+                    {audioTracks.map((track) => (
+                      <button
+                        key={track.index}
+                        type="button"
+                        className={`ag-audio-track-btn ${track.enabled ? 'active' : ''}`}
+                        onClick={() => switchEmbeddedAudioTrack(track.index)}
+                      >
+                        <span><Languages size={13} /> {track.label}{track.lang ? ` (${track.lang.toUpperCase()})` : ''}</span>
+                        {track.enabled && <Check size={14} />}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <label className="player-setting-row"><span><b>Playback speed</b><small>Adjust the pace</small></span><select value={playbackRate} onChange={event => setPlaybackRate(Number(event.target.value))}><option value="0.75">0.75×</option><option value="1">Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select></label>
                 <div className="player-setting-row"><span><b>Picture fit</b><small>Fit video to screen</small></span><button type="button" className="player-setting-value" onClick={() => setFitMode(value => value === 'contain' ? 'cover' : 'contain')}>{fitMode === 'contain' ? 'Fit' : 'Fill'}</button></div>
                 <div className="player-setting-row"><span><b>Autoplay</b><small>Start &amp; advance episodes</small></span><button type="button" role="switch" aria-checked={autoPlay} className={`player-setting-switch ${autoPlay ? 'is-on' : ''}`} onClick={() => { const next = !autoPlay; setAutoPlay(next); if (next && videoRef.current?.paused) void videoRef.current.play().catch(() => undefined); }}><i/></button></div>
@@ -865,7 +885,7 @@ function WatchContent() {
                 </label>
                 <div className="player-setting-row">
                   <span><b>Subtitles</b><small>{subName || 'Load .vtt / .srt'}</small></span>
-                  <button type="button" className="player-setting-value" onClick={() => subInputRef.current?.click()}>Load</button>
+                  <button type="button" className="player-setting-value" onClick={() => subInputRef.current?.click()}><Captions size={13} /> Load</button>
                 </div>
                 {subCues.length > 0 && (
                   <>
@@ -885,7 +905,7 @@ function WatchContent() {
                     </div>
                   </>
                 )}
-                {options.length > 1 && <label className="player-setting-row player-source-setting"><span><b>Source</b><small>Quality &amp; audio switch</small></span><select value={activeOption?.ks || ''} onChange={event => { const option = options.find(item => item.ks === event.target.value); if (option) void startStream(option); }} aria-label="Stream source">{options.map((option, index) => { const tags = extractStreamTags(option.name); return <option key={`${option.ks}-${index}`} value={option.ks}>{option.name}{tags.length ? ` [${tags.join(' · ')}]` : ''}</option>; })}</select></label>}
+                {options.length > 1 && <label className="player-setting-row player-source-setting"><span><b>Source / Audio</b><small>Switch quality or language</small></span><select value={activeOption?.ks || ''} onChange={event => { const option = options.find(item => item.ks === event.target.value); if (option) { void startStream(option); setSettingsOpen(false); } }} aria-label="Stream source">{options.map((option, index) => { const tags = extractStreamTags(option.name); const lang = extractAudioLanguage(option.name); return <option key={`${option.ks}-${index}`} value={option.ks}>{lang ? `[${lang}] ` : ''}{option.name}{tags.length ? ` (${tags.join(' · ')})` : ''}</option>; })}</select></label>}
               </div>}
             </div>
             {starting && <div className="video-fallback"><LoaderCircle className="spin" size={24}/><strong>Trying the alternate stream route…</strong><span>Checking the upstream gateway.</span></div>}
