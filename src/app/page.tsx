@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Bookmark,
   BookmarkCheck,
@@ -9,13 +10,25 @@ import {
   Compass,
   Film,
   Flame,
+  Moon,
+  Play,
+  Shuffle,
+  Sun,
   Tv,
+  X,
   Zap,
 } from 'lucide-react';
 import { PosterCard } from '@/components/PosterCard';
 import type { Item, Row } from '@/lib/types';
 import { mediaSrc } from '@/lib/media';
-import { recordActivity } from '@/lib/activity';
+import { recordActivity, readActivity } from '@/lib/activity';
+import {
+  formatPlaybackTime,
+  pickRandomItem,
+  readWatchProgress,
+  removeWatchProgress,
+  type WatchProgressEntry,
+} from '@/lib/watchProgress';
 
 function readSaved() {
   try { return JSON.parse(window.localStorage.getItem('frame-list') || '[]') as Item[]; }
@@ -47,10 +60,14 @@ const channels = [
 ] as const;
 
 export default function Home() {
+  const router = useRouter();
   const [rows, setRows] = useState<Row[]>([]);
   const [busy, setBusy] = useState(true);
   const [saved, setSaved] = useState<Item[]>([]);
+  const [continueList, setContinueList] = useState<WatchProgressEntry[]>([]);
+  const [becauseSeed, setBecauseSeed] = useState<{ title: string; items: Item[] } | null>(null);
   const [heroIndex, setHeroIndex] = useState(0);
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
 
   useEffect(() => {
     let active = true;
@@ -62,15 +79,49 @@ export default function Home() {
       .finally(() => { if (active) setBusy(false); });
     try {
       setSaved(readSaved());
+      setContinueList(readWatchProgress());
+      setTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
     } catch { /* local preferences are optional */ }
     const refresh = () => setSaved(readSaved());
+    const refreshProgress = () => setContinueList(readWatchProgress());
+    const refreshTheme = () => setTheme(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
     window.addEventListener('storage', refresh);
     window.addEventListener('frame-list-changed', refresh);
-    return () => { active = false; window.removeEventListener('storage', refresh); window.removeEventListener('frame-list-changed', refresh); };
+    window.addEventListener('frame-progress-changed', refreshProgress);
+    window.addEventListener('frame-theme-changed', refreshTheme);
+    return () => {
+      active = false;
+      window.removeEventListener('storage', refresh);
+      window.removeEventListener('frame-list-changed', refresh);
+      window.removeEventListener('frame-progress-changed', refreshProgress);
+      window.removeEventListener('frame-theme-changed', refreshTheme);
+    };
   }, []);
 
   const titles = useMemo(() => rows.flatMap(row => row.items), [rows]);
   const heroSlides = useMemo(() => titles.slice(0, 7), [titles]);
+
+  useEffect(() => {
+    const seed = continueList[0]
+      ? { id: continueList[0].id, title: continueList[0].title, kind: continueList[0].kind }
+      : readActivity().find((e) => e.action === 'rated' && (e.score || 0) >= 3.5)?.item;
+    if (!seed) {
+      setBecauseSeed(null);
+      return;
+    }
+    const qs = new URLSearchParams();
+    if (seed.kind) qs.set('type', seed.kind);
+    let alive = true;
+    fetch(`/api/v1/browse?${qs}`)
+      .then((r) => (r.ok ? r.json() : { items: [] }))
+      .then((data) => {
+        if (!alive) return;
+        const recs = ((data?.items || []) as Item[]).filter((item) => item.id !== seed.id).slice(0, 6);
+        if (recs.length > 0) setBecauseSeed({ title: seed.title, items: recs });
+      })
+      .catch(() => undefined);
+    return () => { alive = false; };
+  }, [continueList]);
 
   useEffect(() => {
     if (heroSlides.length <= 1) return;
@@ -92,6 +143,21 @@ export default function Home() {
     try { window.localStorage.setItem('frame-list', JSON.stringify(next)); window.dispatchEvent(new Event('frame-list-changed')); } catch { /* button stays responsive */ }
   }
 
+  function toggleMobileTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    try {
+      window.localStorage.setItem('frame-theme', next);
+      window.dispatchEvent(new Event('frame-theme-changed'));
+    } catch { /* ignore */ }
+  }
+
+  function surpriseMe() {
+    const pick = pickRandomItem(titles);
+    if (pick) router.push(`/title/${encodeURIComponent(pick.id)}`);
+  }
+
   return <div className="ag-home">
     <section className="ag-hero" aria-label="Featured title">
       <div className="ag-hero-bg" aria-hidden="true">
@@ -101,7 +167,12 @@ export default function Home() {
 
       <div className="ag-hero-mobile-top">
         <span className="ag-hero-page-title">Home</span>
-        <Link href="/my-list" className="ag-hero-avatar" aria-label="Library">F</Link>
+        <div className="ag-mobile-top-actions">
+          <button type="button" className="ag-hero-avatar ag-mobile-theme-btn" onClick={toggleMobileTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}>
+            {theme === 'dark' ? <Sun size={16} strokeWidth={2} /> : <Moon size={16} strokeWidth={2} />}
+          </button>
+          <Link href="/my-list" className="ag-hero-avatar" aria-label="Library">F</Link>
+        </div>
       </div>
 
       <div className="ag-hero-center">
@@ -125,6 +196,17 @@ export default function Home() {
               {isSaved ? <BookmarkCheck size={17} strokeWidth={2} /> : <Bookmark size={17} strokeWidth={2} />}
             </button>
           )}
+          {titles.length > 1 && (
+            <button
+              type="button"
+              className="ag-save-glass ag-surprise-btn"
+              onClick={surpriseMe}
+              aria-label="Surprise me with a random title"
+              title="Surprise me"
+            >
+              <Shuffle size={16} strokeWidth={2} />
+            </button>
+          )}
         </div>
 
         {heroSlides.length > 1 && (
@@ -146,6 +228,58 @@ export default function Home() {
     </section>
 
     <div className="ag-content">
+      {continueList.length > 0 && (
+        <section className="ag-section" aria-label="Continue watching">
+          <div className="ag-section-heading">
+            <h2>Continue Watching</h2>
+          </div>
+          <div className="ag-continue-rail">
+            {continueList.map((entry) => {
+              const pct = entry.duration > 0 ? Math.min(100, Math.max(4, Math.round((entry.currentTime / entry.duration) * 100))) : 0;
+              const poster = mediaSrc(entry.poster);
+              const watchHref = `/watch?id=${encodeURIComponent(entry.id)}&group=${encodeURIComponent(entry.groupKey)}&ep=${entry.episodeIndex}`;
+              return (
+                <article className="ag-continue-card" key={`${entry.id}-${entry.episodeIndex}`}>
+                  <Link href={watchHref} className="ag-continue-thumb">
+                    {poster ? <img src={poster} alt={entry.title} loading="lazy" /> : <div className="ag-continue-fallback">{entry.title.slice(0, 1)}</div>}
+                    <span className="ag-continue-play"><Play size={16} fill="currentColor" /></span>
+                    <div className="ag-continue-bar"><span style={{ width: `${pct}%` }} /></div>
+                  </Link>
+                  <button
+                    type="button"
+                    className="ag-continue-remove"
+                    aria-label={`Remove ${entry.title} from Continue Watching`}
+                    onClick={() => removeWatchProgress(entry.id)}
+                  >
+                    <X size={13} />
+                  </button>
+                  <div className="ag-continue-meta">
+                    <Link href={watchHref}><strong>{entry.title}</strong></Link>
+                    <span>
+                      {entry.episodeLabel ? `${entry.episodeLabel} · ` : ''}
+                      {formatPlaybackTime(entry.currentTime)}
+                      {entry.duration > 0 ? ` / ${formatPlaybackTime(entry.duration)}` : ''}
+                    </span>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {becauseSeed && (
+        <section className="ag-section" aria-label={`Because you watched ${becauseSeed.title}`}>
+          <Link href="/explore" className="ag-section-heading">
+            <h2>Because You Watched {becauseSeed.title}</h2>
+            <ChevronRight size={19} strokeWidth={2.2} />
+          </Link>
+          <div className="ag-poster-rail">
+            {becauseSeed.items.map((item, idx) => <PosterCard item={item} key={item.id} index={idx} />)}
+          </div>
+        </section>
+      )}
+
       <section className="ag-section" aria-label="Categories">
         <Link href="/explore" className="ag-section-heading">
           <h2>Browse Categories</h2>

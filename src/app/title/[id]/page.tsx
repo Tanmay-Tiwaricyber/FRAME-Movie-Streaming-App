@@ -2,10 +2,25 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, Bookmark, Check, ChevronRight, Clock, Film, Play, Share2, Star } from 'lucide-react';
+import {
+  ArrowLeft, Bookmark, Check, ChevronRight, Clock, ExternalLink, Eye, EyeOff,
+  Film, Folder, Play, Share2, Star, Tv, X,
+} from 'lucide-react';
+import { PosterCard } from '@/components/PosterCard';
 import type { Detail, Item } from '@/lib/types';
 import { mediaSrc } from '@/lib/media';
 import { readActivity, recordActivity } from '@/lib/activity';
+import { formatPlaybackTime, getTitleProgress, type WatchProgressEntry } from '@/lib/watchProgress';
+import {
+  getTitleNote,
+  getTitleStatus,
+  readFolders,
+  saveTitleNote,
+  setTitleStatus,
+  toggleItemInFolder,
+  type WatchFolder,
+  type WatchStatus,
+} from '@/lib/watchlistStore';
 
 export default function TitlePage() {
   const { id } = useParams<{ id: string }>();
@@ -16,6 +31,16 @@ export default function TitlePage() {
   const [rating, setRating] = useState(0);
   const [logged, setLogged] = useState(false);
   const [detailTab, setDetailTab] = useState('Info');
+  const [toast, setToast] = useState('');
+  const [progress, setProgress] = useState<WatchProgressEntry | null>(null);
+
+  const [watchStatus, setWatchStatus] = useState<WatchStatus>('plan');
+  const [folders, setFolders] = useState<WatchFolder[]>([]);
+  const [noteText, setNoteText] = useState('');
+  const [spoilerShield, setSpoilerShield] = useState(true);
+  const [noteRevealed, setNoteRevealed] = useState(false);
+  const [trailerOpen, setTrailerOpen] = useState(false);
+  const [similarItems, setSimilarItems] = useState<Item[]>([]);
 
   useEffect(() => {
     let active = true;
@@ -30,14 +55,41 @@ export default function TitlePage() {
         const stored = Number(window.localStorage.getItem(`frame-rating-${id}`));
         if (Number.isFinite(stored) && stored >= 0 && stored <= 5) setRating(stored);
         setLogged(readActivity().some(event => event.item.id === id && event.action === 'rated'));
+        setProgress(getTitleProgress(id));
+        setWatchStatus(getTitleStatus(id));
+        setFolders(readFolders());
+        const existingNote = getTitleNote(id);
+        if (existingNote) {
+          setNoteText(existingNote.text);
+          setSpoilerShield(existingNote.spoilerFree ?? true);
+        }
       } catch {
         setSaved(false);
       }
+
+      // Fetch similar titles based on first genre or kind
+      const genre = data?.meta?.genres?.[0]?.toLowerCase() || '';
+      const qs = new URLSearchParams();
+      if (genre) qs.set('genre', genre);
+      else if (data?.kind) qs.set('type', data.kind);
+      fetch(`/api/v1/browse?${qs}`)
+        .then((r) => (r.ok ? r.json() : { items: [] }))
+        .then((resData) => {
+          if (!active) return;
+          const items = ((resData?.items || []) as Item[]).filter((item) => item.id !== id).slice(0, 6);
+          setSimilarItems(items);
+        })
+        .catch(() => undefined);
     }).catch(err => {
       if (active) setError(err instanceof Error ? err.message : 'Could not load this title.');
     });
     return () => { active = false; };
   }, [id]);
+
+  function showToast(msg: string) {
+    setToast(msg);
+    window.setTimeout(() => setToast(''), 2400);
+  }
 
   function toggleSaved() {
     if (!detail) return;
@@ -63,25 +115,41 @@ export default function TitlePage() {
   const meta = detail.meta || {};
   const poster = mediaSrc(meta.poster);
   const firstGroup = detail.groups?.[0]?.k;
-  const watchHref = firstGroup ? `/watch?id=${encodeURIComponent(id)}&group=${encodeURIComponent(firstGroup)}` : '';
+  const watchHref = progress?.groupKey
+    ? `/watch?id=${encodeURIComponent(id)}&group=${encodeURIComponent(progress.groupKey)}&ep=${progress.episodeIndex}`
+    : firstGroup
+      ? `/watch?id=${encodeURIComponent(id)}&group=${encodeURIComponent(firstGroup)}`
+      : '';
   const originalTitle = detail.full?.trim();
   const showOriginal = !!originalTitle && originalTitle.toLowerCase() !== detail.title.toLowerCase() && originalTitle.length <= 58 && !/\b(?:480p|720p|1080p|2160p|x264|x265|web-dl|webrip|bluray|hdrip|aac|dual audio|season\s*\d)\b/i.test(originalTitle);
   const activityItem: Item = { id, title: meta.name || detail.title, poster: meta.poster, year: detail.year, kind: detail.kind };
+  const trailerQuery = `${meta.name || detail.title} ${detail.year || ''} official trailer`.trim();
 
   function logRating() {
     try { window.localStorage.setItem(`frame-rating-${id}`, String(rating)); } catch { /* session rating still available */ }
     recordActivity('rated', activityItem, rating);
     setLogged(true);
+    showToast('Rating logged to diary');
   }
 
   async function shareTitle() {
     try {
       if (navigator.share) await navigator.share({ title: activityItem.title, url: window.location.href });
-      else { await navigator.clipboard.writeText(window.location.href); setError('Link copied to clipboard.'); }
+      else {
+        await navigator.clipboard.writeText(window.location.href);
+        showToast('Link copied to clipboard');
+      }
     } catch { /* share sheet dismissed */ }
   }
 
+  function handleStatusChange(next: WatchStatus) {
+    setWatchStatus(next);
+    setTitleStatus(id, next);
+    showToast(next === 'completed' ? 'Marked Completed' : next === 'watching' ? 'Marked Watching' : 'Marked Want to Watch');
+  }
+
   return <div className="detail-page movie-detail" style={meta.background ? { '--detail-background': `url("${meta.background}")` } as React.CSSProperties : undefined}>
+    {toast && <div className="ag-toast" role="status">{toast}</div>}
     <div className="movie-detail-inner">
       <div className="lb-title-topbar"><Link className="movie-back-link" href="/explore"><ArrowLeft size={15}/> <span>BACK TO COLLECTION</span></Link><div><button type="button" aria-label="Share title" onClick={() => void shareTitle()}><Share2 size={17}/></button><button type="button" aria-label={saved ? 'Remove from saved titles' : 'Save title'} onClick={toggleSaved}><Bookmark size={17} fill={saved ? 'currentColor' : 'none'}/></button></div></div>
       <section className="movie-detail-hero">
@@ -102,21 +170,123 @@ export default function TitlePage() {
         </div>
         <div className="movie-detail-secondary">
           {!!meta.genres?.length && <div className="movie-genres">{meta.genres.slice(0, 5).map(genre => <span key={genre}>{genre}</span>)}</div>}
-          <div className="lb-title-rating" id="lb-review"><div className="lb-rating-top"><span>YOUR RATING</span><strong>{rating.toFixed(1)}<small>/5</small></strong></div><input aria-label={`Rate ${meta.name || detail.title} from zero to five`} className="lb-rating-slider" type="range" min="0" max="5" step="0.5" value={rating} onChange={event => setRating(Number(event.target.value))} style={{ '--rating-progress': `${rating * 20}%` } as React.CSSProperties}/><div className="lb-rating-scale"><span>Not for me</span><span>Love it</span></div><p className="lb-average-note"><Star size={12} fill="currentColor"/> Catalog rating {meta.rating || 'Not rated'} <i/> Scores are personal</p></div>
+
+          <div className="ag-title-status-row" role="group" aria-label="Watch status">
+            {([
+              { key: 'plan', label: 'Want to Watch' },
+              { key: 'watching', label: 'Watching' },
+              { key: 'completed', label: 'Completed' },
+            ] as const).map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                className={`ag-status-pill ${watchStatus === key ? 'active' : ''}`}
+                onClick={() => handleStatusChange(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="lb-title-rating" id="lb-review">
+            <div className="lb-rating-top"><span>YOUR RATING</span><strong>{rating.toFixed(1)}<small>/5</small></strong></div>
+            <input aria-label={`Rate ${meta.name || detail.title} from zero to five`} className="lb-rating-slider" type="range" min="0" max="5" step="0.5" value={rating} onChange={event => setRating(Number(event.target.value))} style={{ '--rating-progress': `${rating * 20}%` } as React.CSSProperties}/>
+            <div className="lb-rating-scale"><span>Not for me</span><span>Love it</span></div>
+            <p className="lb-average-note"><Star size={12} fill="currentColor"/> Catalog rating {meta.rating || 'Not rated'} <i/> Scores are personal</p>
+
+            <div className="ag-note-box">
+              <div className="ag-note-head">
+                <span>PERSONAL NOTES / MINI-REVIEW</span>
+                <button type="button" onClick={() => setNoteRevealed(v => !v)} aria-label={noteRevealed ? 'Hide note blur' : 'Reveal note'}>
+                  {spoilerShield && !noteRevealed ? <Eye size={13}/> : <EyeOff size={13}/>}
+                </button>
+              </div>
+              <textarea
+                rows={2}
+                className={spoilerShield && !noteRevealed && noteText ? 'ag-note-blurred' : ''}
+                placeholder="Jot down thoughts, favorite quotes, or who recommended it…"
+                value={noteText}
+                onChange={(e) => setNoteText(e.target.value)}
+                onBlur={() => saveTitleNote(id, noteText, spoilerShield)}
+              />
+              <div className="ag-note-foot">
+                <label><input type="checkbox" checked={spoilerShield} onChange={(e) => { setSpoilerShield(e.target.checked); saveTitleNote(id, noteText, e.target.checked); }} /> Blur when idle</label>
+                <button type="button" onClick={() => { saveTitleNote(id, noteText, spoilerShield); showToast('Note saved'); }}>Save note</button>
+              </div>
+            </div>
+          </div>
+
           <div className="movie-actions">
-            {watchHref ? <Link className="movie-primary-action" href={watchHref}><Play size={17} fill="currentColor"/> {detail.kind === 'series' ? 'Choose an episode' : 'Watch now'}</Link> : <span className="movie-primary-action is-disabled"><Film size={16}/> No source available</span>}
+            {watchHref ? <Link className="movie-primary-action" href={watchHref}><Play size={17} fill="currentColor"/> {progress && progress.currentTime > 15 ? `Resume (${formatPlaybackTime(progress.currentTime)})` : detail.kind === 'series' ? 'Choose an episode' : 'Watch now'}</Link> : <span className="movie-primary-action is-disabled"><Film size={16}/> No source available</span>}
+            <button type="button" className="movie-list-action" onClick={() => setTrailerOpen(true)}><Tv size={16}/> Trailer</button>
             <button className={`movie-list-action ${saved ? 'is-saved' : ''}`} onClick={toggleSaved}><Bookmark size={16} fill={saved ? 'currentColor' : 'none'}/>{saved ? 'In My Box' : 'Add to watchlist'}</button>
             <button className={`lb-title-log-button ${logged ? 'is-logged' : ''}`} type="button" onClick={logRating}><Check size={15}/>{logged ? 'Logged' : 'Log'}</button>
           </div>
+
+          <div className="ag-title-folders">
+            <span><Folder size={13}/> FOLDERS:</span>
+            {folders.map((folder) => {
+              const inFolder = folder.itemIds.includes(id);
+              return (
+                <button
+                  key={folder.id}
+                  type="button"
+                  className={`ag-folder-pill ${inFolder ? 'active' : ''}`}
+                  onClick={() => {
+                    if (!saved) toggleSaved();
+                    setFolders(toggleItemInFolder(folder.id, id));
+                  }}
+                >
+                  {inFolder && <Check size={11} />} {folder.name}
+                </button>
+              );
+            })}
+          </div>
+
           {(meta.director || meta.cast?.length) && <div className="movie-credits">
             {meta.director && <div><span>DIRECTOR</span><b>{meta.director}</b></div>}
           </div>}
         </div>
       </section>
+
+      {trailerOpen && (
+        <div className="watch-shortcuts-modal" role="dialog" aria-label="Trailer preview">
+          <div className="watch-shortcuts-card ag-trailer-modal">
+            <div className="watch-shortcuts-head">
+              <span>TRAILER PREVIEW · {meta.name || detail.title}</span>
+              <button type="button" onClick={() => setTrailerOpen(false)} aria-label="Close trailer"><X size={16} /></button>
+            </div>
+            <div className="ag-trailer-frame">
+              <iframe
+                src={`https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(trailerQuery)}`}
+                title={`${meta.name || detail.title} trailer`}
+                allow="autoplay; encrypted-media; picture-in-picture"
+                allowFullScreen
+              />
+            </div>
+            <div className="ag-trailer-foot">
+              <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(trailerQuery)}`} target="_blank" rel="noreferrer">
+                Open on YouTube <ExternalLink size={13} />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
       <nav className="lb-detail-tabs" aria-label="Title sections">{['Info',...(meta.cast?.length ? ['Cast'] : []),'Similar'].map(value => <button type="button" className={detailTab === value ? 'active' : ''} key={value} onClick={() => { setDetailTab(value); const target = value === 'Cast' ? 'lb-cast' : value === 'Similar' ? 'lb-similar' : 'lb-title-info'; document.getElementById(target)?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}>{value}</button>)}</nav>
       <section className="lb-title-info" id="lb-title-info" aria-label="Title information"><div className="lb-title-section-heading"><span className="lb-eyebrow">ABOUT THIS TITLE</span><h2>{meta.name || detail.title}</h2></div><p>{meta.description || detail.plot || 'A story worth discovering.'}</p></section>
       {!!meta.cast?.length && <section className="lb-cast-section" id="lb-cast"><div className="lb-title-section-heading"><span className="lb-eyebrow">THE PEOPLE IN THE STORY</span><h2>Cast</h2></div><div className="lb-cast-row">{meta.cast.slice(0,8).map((name,index)=><div className="lb-cast-person" key={name}><span className={`lb-cast-avatar cast-${index % 4}`}>{name.split(/\s+/).map(part=>part[0]).slice(0,2).join('')}</span><b>{name}</b><small>Cast</small></div>)}</div></section>}
-      <section className="lb-title-similar" id="lb-similar"><div><span className="lb-eyebrow">MORE STORIES TO DISCOVER</span><h2>Find your next favorite</h2></div><Link href="/explore">Explore catalog <ChevronRight size={15}/></Link></section>
+      <section className="lb-title-similar" id="lb-similar">
+        <div className="ag-similar-head">
+          <div><span className="lb-eyebrow">MORE STORIES TO DISCOVER</span><h2>Similar Titles</h2></div>
+          <Link href="/explore">Explore catalog <ChevronRight size={15}/></Link>
+        </div>
+        {similarItems.length > 0 && (
+          <div className="ag-poster-rail ag-similar-rail">
+            {similarItems.map((item, idx) => <PosterCard item={item} key={item.id} index={idx} />)}
+          </div>
+        )}
+      </section>
 
       <section className="movie-versions">
         <div className="movie-section-heading"><div><span className="movie-detail-kicker">CHOOSE YOUR VERSION</span><h2>Available to watch</h2></div><span className="movie-version-count">{detail.groups?.length || 0} OPTIONS</span></div>

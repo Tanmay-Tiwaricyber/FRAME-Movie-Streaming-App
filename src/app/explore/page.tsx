@@ -1,10 +1,11 @@
 'use client';
 import { Suspense, useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ChevronRight, Film, Ghost, Heart, Orbit, SlidersHorizontal, Smile } from 'lucide-react';
+import { ChevronRight, Film, Ghost, Heart, Orbit, RotateCcw, Shuffle, SlidersHorizontal, Smile } from 'lucide-react';
 import { PosterCard } from '@/components/PosterCard';
 import type { Item } from '@/lib/types';
+import { pickRandomItem } from '@/lib/watchProgress';
 
 const filters = {
   type: ['All', 'movie', 'series', 'anime'],
@@ -21,12 +22,36 @@ const genres = [
   { name: 'Comedy', tone: 'amber', query: 'comedy', sub: 'Lighten up', icon: Smile },
 ] as const;
 
+const moods = [
+  { label: 'Mind-bending', genre: 'sci-fi' },
+  { label: 'Feel-good', genre: 'comedy' },
+  { label: 'Late-night thriller', genre: 'thriller' },
+  { label: 'Comfort rewatch', genre: 'animation' },
+  { label: 'High-energy', genre: 'action' },
+] as const;
+
+const runtimes = [
+  { id: 'short', label: 'I have 90 mins', hint: 'Quick films & anime', type: 'movie' },
+  { id: 'standard', label: '90–120 mins', hint: 'Standard feature', type: 'movie' },
+  { id: 'epic', label: '2h+ Epic / Binge', hint: 'Long films & series', type: '' },
+] as const;
+
 function ExploreContent() {
+  const router = useRouter();
   const sp = useSearchParams();
   const [items, setItems] = useState<Item[]>([]);
   const [active, setActive] = useState<Record<string, string>>({});
+  const [activeMood, setActiveMood] = useState('');
+  const [activeRuntime, setActiveRuntime] = useState('');
   const [loading, setLoading] = useState(true);
   const [section, setSection] = useState('All');
+
+  const hasActiveFilters = Object.values(active).some(Boolean);
+
+  function surpriseMe() {
+    const pick = pickRandomItem(items);
+    if (pick) router.push(`/title/${encodeURIComponent(pick.id)}`);
+  }
 
   useEffect(() => {
     const initial: Record<string, string> = {};
@@ -66,26 +91,40 @@ function ExploreContent() {
     <div className="ag-page">
       <div className="ag-mobile-top">
         <span className="ag-hero-page-title">Explore</span>
-        <Link href="/my-list" className="ag-hero-avatar" aria-label="Library">F</Link>
+        <div className="ag-mobile-top-actions">
+          {items.length > 0 && (
+            <button type="button" className="ag-pill-mini" onClick={surpriseMe} aria-label="Pick a random title">
+              <Shuffle size={14} /> <span>Surprise</span>
+            </button>
+          )}
+          <Link href="/my-list" className="ag-hero-avatar" aria-label="Library">F</Link>
+        </div>
       </div>
       <header className="ag-page-head">
         <span className="ag-hero-eyebrow">CATALOG</span>
         <h1>Explore</h1>
         <p>Browse films, series, and anime by genre, language, or year.</p>
 
-        <div className="ag-pill-tabs" role="tablist" aria-label="Browse type">
-          {['All', 'Movies', 'Shows'].map(value => (
-            <button
-              type="button"
-              key={value}
-              role="tab"
-              aria-selected={section === value}
-              className={section === value ? 'active' : ''}
-              onClick={() => selectSection(value)}
-            >
-              {value}
+        <div className="ag-explore-head-row">
+          <div className="ag-pill-tabs" role="tablist" aria-label="Browse type">
+            {['All', 'Movies', 'Shows'].map(value => (
+              <button
+                type="button"
+                key={value}
+                role="tab"
+                aria-selected={section === value}
+                className={section === value ? 'active' : ''}
+                onClick={() => selectSection(value)}
+              >
+                {value}
+              </button>
+            ))}
+          </div>
+          {items.length > 0 && (
+            <button type="button" className="ag-surprise-pill" onClick={surpriseMe}>
+              <Shuffle size={14} /> <span>Surprise me</span>
             </button>
-          ))}
+          )}
         </div>
       </header>
 
@@ -107,10 +146,62 @@ function ExploreContent() {
         </div>
       </section>
 
+      <section className="ag-filter-panel ag-mood-panel" aria-label="Mood and runtime picker">
+        <div className="ag-filter-title">
+          <span>Mood &amp; Runtime Picker</span>
+          {(activeMood || activeRuntime) && (
+            <button type="button" className="ag-filter-reset" onClick={() => { setActiveMood(''); setActiveRuntime(''); setActive({}); }}>
+              <RotateCcw size={12} /> Clear
+            </button>
+          )}
+        </div>
+        <div className="ag-filter-row">
+          <span className="ag-filter-label">Mood</span>
+          <div className="ag-filter-options">
+            {moods.map((m) => (
+              <button
+                key={m.label}
+                type="button"
+                className={`ag-filter-chip ${activeMood === m.label ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveMood(m.label);
+                  setActive((cur) => ({ ...cur, genre: m.genre }));
+                }}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="ag-filter-row">
+          <span className="ag-filter-label">Time</span>
+          <div className="ag-filter-options">
+            {runtimes.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                className={`ag-filter-chip ${activeRuntime === r.id ? 'active' : ''}`}
+                onClick={() => {
+                  setActiveRuntime(r.id);
+                  if (r.type) setActive((cur) => ({ ...cur, type: r.type }));
+                }}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
       <section className="ag-filter-panel">
         <div className="ag-filter-title">
           <SlidersHorizontal size={15} strokeWidth={1.85} />
           <span>Refine</span>
+          {hasActiveFilters && (
+            <button type="button" className="ag-filter-reset" onClick={() => { setActive({}); setSection('All'); }}>
+              <RotateCcw size={12} /> Reset
+            </button>
+          )}
         </div>
         {Object.entries(filters).map(([key, values]) => (
           <div className="ag-filter-row" key={key}>

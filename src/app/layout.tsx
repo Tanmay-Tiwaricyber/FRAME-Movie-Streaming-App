@@ -7,6 +7,7 @@ import { Shell } from '@/components/Shell';
 export const metadata: Metadata = {
   title: 'FRAME — Stream Films, Series & Anime',
   description: 'A premium streaming catalog for films, series and anime.',
+  manifest: '/manifest.webmanifest',
   icons: { icon: '/frame-logo.jpg', apple: '/frame-logo.jpg' },
   appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'FRAME' },
 };

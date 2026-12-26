@@ -1,0 +1,21 @@
+{
+  "name": "FRAME — Stream Films, Series & Anime",
+  "short_name": "FRAME",
+  "description": "A premium streaming catalog for films, series, anime, and movie timelines.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#0b0e14",
+  "icons": [
+    {
+      "src": "/frame-logo.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg"
+    },
+    {
+      "src": "/frame-logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}
