@@ -1561,7 +1561,7 @@ body {
     max-width: 100% !important;
     margin: 0 !important;
     overflow-x: hidden !important;
-    padding-top: calc(env(safe-area-inset-top, 0px) + 114px) !important;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 84px) !important;
     padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
@@ -2435,24 +2435,18 @@ body {
 
 @media (max-width: 700px) {
   .app-shell:not(.ag-tab-screen) .main-content {
-    padding-top: 104px !important;
+    padding-top: 78px !important;
   }
 
   .app-shell .rc-header-inner.rc-header-wrapped {
-    border-radius: 22px !important;
-    padding: 8px 12px !important;
+    height: 52px !important;
+    border-radius: 999px !important;
+    padding: 0 8px 0 14px !important;
+    flex-wrap: nowrap !important;
   }
 
   .app-shell .rc-nav.rc-nav-wrapped {
-    justify-content: space-between;
-    gap: 4px;
-  }
-
-  .app-shell .rc-nav.rc-nav-wrapped .rc-nav-link {
-    flex: 1 1 auto;
-    justify-content: center;
-    min-height: 36px;
-    padding: 0 8px !important;
+    display: none !important;
   }
 
   /* Better mobile touch targets & wrapped controls */

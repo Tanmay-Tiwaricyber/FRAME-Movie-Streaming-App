@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Bell, Bookmark, Compass, Download, GitBranch, Home, Library, Menu, Moon, Search, Sun, X } from 'lucide-react';
+import { Bell, Bookmark, Compass, Download, GitBranch, Home, Library, Moon, Search, Sun } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
 import { SplashScreen } from '@/components/SplashScreen';
 
@@ -16,7 +16,6 @@ type BeforeInstallPromptEvent = Event & {
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [theme, setTheme] = useState<Theme>('dark');
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -51,17 +50,9 @@ export function Shell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    setOpen(false);
-  }, [path]);
-
-  useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
       const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
-      if (event.key === 'Escape') {
-        setOpen(false);
-        return;
-      }
       if (event.key === '/' && !isInput && !event.metaKey && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
         const input = searchInputRef.current;
@@ -90,7 +81,6 @@ export function Shell({ children }: { children: ReactNode }) {
     const q = query.trim();
     if (!q) return;
     router.push(`/search?q=${encodeURIComponent(q)}`);
-    setOpen(false);
   }
 
   const nav = [
@@ -100,7 +90,6 @@ export function Shell({ children }: { children: ReactNode }) {
     { href: '/activity', label: 'Activity', icon: Bell },
     { href: '/my-list', label: 'Library', icon: Library },
   ];
-  const mobileNav = [...nav, { href: '/search', label: 'Search', icon: Search }];
 
   const isTabScreen = ['/', '/explore', '/timeline', '/activity', '/my-list', '/saved', '/search'].includes(path);
 
@@ -134,15 +123,9 @@ export function Shell({ children }: { children: ReactNode }) {
             </button>
           )}
           <Link href="/my-list" className="rc-icon-cell ag-avatar-pill" aria-label="Open Library" title="Library"><Bookmark size={15} strokeWidth={1.75}/></Link>
-          <button type="button" className={`rc-icon-cell rc-mobile-toggle ${open ? 'is-open' : ''}`} onClick={() => setOpen(value => !value)} aria-label={open ? 'Close menu' : 'Open menu'}>{open ? <X size={17} strokeWidth={1.75}/> : <Menu size={17} strokeWidth={1.75}/>}</button>
         </div>
       </div>
     </header>
-
-    {open && <div className="rc-mobile-menu">
-      <nav aria-label="Mobile navigation">{mobileNav.map(({ href, label, icon: Icon }) => <Link key={href} href={href} onClick={() => setOpen(false)} className={`rc-mobile-link ${path === href ? 'rc-mobile-active' : ''}`}><Icon size={17} strokeWidth={1.75}/><span>{label}</span></Link>)}</nav>
-      <form className="rc-search rc-mobile-search" onSubmit={search} role="search"><Search size={15} strokeWidth={1.75}/><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search titles" aria-label="Search the catalog"/><button type="submit">Go</button></form>
-    </div>}
 
     <main className="main-content">
       {children}

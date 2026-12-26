@@ -70,6 +70,9 @@ function WatchContent() {
   const [sleepRemaining, setSleepRemaining] = useState<number>(0);
   const [upNextCountdown, setUpNextCountdown] = useState<number | null>(null);
   const [showSkipIntro, setShowSkipIntro] = useState(false);
+  const [introSkipped, setIntroSkipped] = useState(false);
+  const [skipIntroSeconds, setSkipIntroSeconds] = useState(85);
+  const [autoSkipIntro, setAutoSkipIntro] = useState(false);
   const [syncNotice, setSyncNotice] = useState('');
 
   // Custom Subtitle State
@@ -157,6 +160,15 @@ function WatchContent() {
     showFeedback(seconds < 0 ? `${seconds}s` : `+${seconds}s`);
   }, [showFeedback]);
 
+  const triggerSkipIntro = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const end = Number.isFinite(video.duration) ? video.duration : Number.POSITIVE_INFINITY;
+    video.currentTime = Math.min(end, video.currentTime + skipIntroSeconds);
+    setIntroSkipped(true);
+    setShowSkipIntro(false);
+    showFeedback(`Skipped Intro (+${skipIntroSeconds}s)`);
+  }, [skipIntroSeconds, showFeedback]);
   const toggleFullscreen = useCallback(async () => {
     const target = videoWindowRef.current;
     if (!target) return;
@@ -278,6 +290,8 @@ function WatchContent() {
     setPlayerError(false);
     setError('');
     setUpNextCountdown(null);
+    setIntroSkipped(false);
+    setShowSkipIntro(false);
   }, []);
 
   useEffect(() => {
@@ -367,11 +381,17 @@ function WatchContent() {
             chooseEpisode(selectedEpisodeIndex + 1);
           }
           break;
+        case 's':
+          if (showSkipIntro) {
+            event.preventDefault();
+            triggerSkipIntro();
+          }
+          break;
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [playerUrl, screenLocked, jumpPlayback, toggleMute, toggleFullscreen, togglePiP, showFeedback, hasNextEpisode, chooseEpisode, selectedEpisodeIndex]);
+  }, [playerUrl, screenLocked, jumpPlayback, toggleMute, toggleFullscreen, togglePiP, showFeedback, hasNextEpisode, chooseEpisode, selectedEpisodeIndex, showSkipIntro, triggerSkipIntro]);
 
   const availableAudioLangs = useMemo(() => {
     const langs = new Set<string>();
@@ -460,6 +480,8 @@ function WatchContent() {
     setPlayerMode('direct');
     fallbackAttempted.current = false;
     setUpNextCountdown(null);
+    setIntroSkipped(false);
+    setShowSkipIntro(false);
     syncAppliedRef.current = false;
     try {
       const res = await fetch(`/api/v1/go?k=${encodeURIComponent(option.ks)}&m=u`);
@@ -559,7 +581,13 @@ function WatchContent() {
     if (!video) return;
     setCurrentTime(video.currentTime);
     persistProgress(false);
-    setShowSkipIntro(video.currentTime >= 5 && video.currentTime <= 180);
+
+    if (autoSkipIntro && !introSkipped && video.currentTime >= 2 && video.currentTime <= 15) {
+      triggerSkipIntro();
+      return;
+    }
+
+    setShowSkipIntro(!introSkipped && video.currentTime >= 3 && video.currentTime <= 180);
     if (
       hasNextEpisode &&
       autoPlay &&
@@ -706,8 +734,8 @@ function WatchContent() {
             )}
 
             {showSkipIntro && !screenLocked && (
-              <button type="button" className="player-skip-intro-btn" onClick={() => { jumpPlayback(85); setShowSkipIntro(false); }}>
-                <FastForward size={14} /> Skip Intro (+85s)
+              <button type="button" className="player-skip-intro-btn" onClick={triggerSkipIntro} title={`Skip Intro (S) · +${skipIntroSeconds}s`}>
+                <FastForward size={14} /> Skip Intro (+{skipIntroSeconds}s)
               </button>
             )}
 
@@ -819,6 +847,8 @@ function WatchContent() {
                 <label className="player-setting-row"><span><b>Playback speed</b><small>Adjust the pace</small></span><select value={playbackRate} onChange={event => setPlaybackRate(Number(event.target.value))}><option value="0.75">0.75×</option><option value="1">Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select></label>
                 <div className="player-setting-row"><span><b>Picture fit</b><small>Fit video to screen</small></span><button type="button" className="player-setting-value" onClick={() => setFitMode(value => value === 'contain' ? 'cover' : 'contain')}>{fitMode === 'contain' ? 'Fit' : 'Fill'}</button></div>
                 <div className="player-setting-row"><span><b>Autoplay</b><small>Start &amp; advance episodes</small></span><button type="button" role="switch" aria-checked={autoPlay} className={`player-setting-switch ${autoPlay ? 'is-on' : ''}`} onClick={() => { const next = !autoPlay; setAutoPlay(next); if (next && videoRef.current?.paused) void videoRef.current.play().catch(() => undefined); }}><i/></button></div>
+                <div className="player-setting-row"><span><b>Auto-skip intro</b><small>Skip openings automatically</small></span><button type="button" role="switch" aria-checked={autoSkipIntro} className={`player-setting-switch ${autoSkipIntro ? 'is-on' : ''}`} onClick={() => setAutoSkipIntro(v => !v)}><i/></button></div>
+                <label className="player-setting-row"><span><b>Skip intro length</b><small>Jump duration</small></span><select value={skipIntroSeconds} onChange={e => setSkipIntroSeconds(Number(e.target.value))}><option value="30">30s</option><option value="60">60s</option><option value="85">85s</option><option value="90">90s</option><option value="120">120s</option></select></label>
                 <label className="player-setting-row">
                   <span><b>Sleep timer</b><small>Auto-pause playback</small></span>
                   <select value={String(sleepMinutes)} onChange={event => {
@@ -899,6 +929,7 @@ function WatchContent() {
               <div><kbd>P</kbd><span>Picture-in-Picture</span></div>
               <div><kbd>T</kbd><span>Theater mode</span></div>
               <div><kbd>N</kbd><span>Next episode</span></div>
+              <div><kbd>S</kbd><span>Skip intro</span></div>
               <div><kbd>?</kbd><span>Toggle shortcuts</span></div>
             </div>
           </div>

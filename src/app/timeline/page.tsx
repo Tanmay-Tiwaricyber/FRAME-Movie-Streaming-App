@@ -52,6 +52,7 @@ export default function TimelinePage() {
   const [mode, setMode] = useState<'trilogies' | 'chronological'>('trilogies');
   const [sagaCategory, setSagaCategory] = useState<'All' | 'Trilogy' | 'Saga' | 'Franchise' | 'Universe'>('All');
   const [selectedSagaId, setSelectedSagaId] = useState<string | null>(null);
+  const [phaseFilter, setPhaseFilter] = useState<string>('All');
   const [orderMode, setOrderMode] = useState<'chrono' | 'release'>('chrono');
   const [eraSort, setEraSort] = useState<'newest' | 'oldest'>('newest');
   const [watchedMap, setWatchedMap] = useState<Record<string, boolean>>({});
@@ -272,6 +273,7 @@ export default function TimelinePage() {
 
   function openSagaCard(sagaId: string) {
     setSelectedSagaId(sagaId);
+    setPhaseFilter('All');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -363,9 +365,11 @@ export default function TimelinePage() {
 
           {selectedSaga ? (
             (() => {
-              const entries = sortedEntries(selectedSaga);
-              const completedCount = entries.filter((e) => watchedMap[`${selectedSaga.id}:${e.title}`]).length;
-              const pct = Math.round((completedCount / entries.length) * 100);
+              const allEntries = sortedEntries(selectedSaga);
+              const phases = Array.from(new Set(allEntries.map((e) => e.phase).filter((p): p is string => !!p)));
+              const entries = phaseFilter === 'All' ? allEntries : allEntries.filter((e) => e.phase === phaseFilter);
+              const completedCount = allEntries.filter((e) => watchedMap[`${selectedSaga.id}:${e.title}`]).length;
+              const pct = Math.round((completedCount / allEntries.length) * 100);
               const coverPoster = getSagaCoverPoster(selectedSaga);
 
               return (
@@ -400,13 +404,13 @@ export default function TimelinePage() {
                     <div className="ag-timeline-cover-scrim" aria-hidden="true" />
                     <div className="ag-timeline-cover-content">
                       <span className="ag-saga-badge">
-                        <GitBranch size={12} /> {selectedSaga.category.toUpperCase()} · {entries.length} FILMS {selectedSaga.autoDetected ? '· AUTO-DETECTED' : ''}
+                        <GitBranch size={12} /> {selectedSaga.category.toUpperCase()} · {allEntries.length} FILMS {selectedSaga.autoDetected ? '· AUTO-DETECTED' : ''}
                       </span>
                       <h2>{selectedSaga.name}</h2>
                       <p>{selectedSaga.subtitle}</p>
                       <div className="ag-timeline-cover-foot">
                         <div className="ag-saga-progress">
-                          <span>{completedCount}/{entries.length} watched</span>
+                          <span>{completedCount}/{allEntries.length} watched</span>
                           <div className="ag-saga-bar">
                             <span style={{ width: `${pct}%` }} />
                           </div>
@@ -422,6 +426,21 @@ export default function TimelinePage() {
                       </div>
                     </div>
                   </div>
+
+                  {phases.length > 0 && (
+                    <div className="ag-filter-options" aria-label="Filter by phase or era">
+                      {['All', ...phases].map((phase) => (
+                        <button
+                          key={phase}
+                          type="button"
+                          className={`ag-filter-chip ${phaseFilter === phase ? 'active' : ''}`}
+                          onClick={() => setPhaseFilter(phase)}
+                        >
+                          {phase}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   <ol className="ag-timeline-detail-list">
                     {entries.map((entry, idx) => {
@@ -459,6 +478,7 @@ export default function TimelinePage() {
                           <div className="ag-timeline-movie-info">
                             <div className="ag-node-meta">
                               <span className="ag-node-year">{entry.year}</span>
+                              {entry.phase && <span className="ag-node-tag">{entry.phase}</span>}
                               {entry.tag && (
                                 <span className={`ag-node-tag tag-${entry.tag.toLowerCase().replace(/[^a-z]/g, '')}`}>
                                   {entry.tag}
