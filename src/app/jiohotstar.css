@@ -3380,3 +3380,333 @@ body {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+
+/* ==========================================================================
+   Timeline Card Grid & Cover Page Detail View
+   ========================================================================== */
+.ag-saga-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+  gap: 16px;
+}
+
+.ag-saga-grid-card {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  padding: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background: var(--jh-bg-elevated);
+  border: 1px solid var(--jh-border);
+  cursor: pointer;
+  transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+}
+
+.ag-saga-grid-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--saga-accent, #389bff);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.35);
+}
+
+.ag-saga-grid-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--saga-accent, #389bff) 28%, #0c0e14), #090b10);
+  overflow: hidden;
+}
+
+.ag-saga-grid-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.35s ease;
+}
+
+.ag-saga-grid-card:hover .ag-saga-grid-art img {
+  transform: scale(1.05);
+}
+
+.ag-saga-grid-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--saga-accent, #389bff);
+  opacity: 0.7;
+}
+
+.ag-saga-grid-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 30%, rgba(10, 12, 16, 0.92) 100%);
+}
+
+.ag-saga-grid-count {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font: 700 10px var(--jh-font-sans);
+  letter-spacing: 0.06em;
+  backdrop-filter: blur(8px);
+}
+
+.ag-saga-grid-auto {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #7dd3fc;
+  font: 700 9px var(--jh-font-sans);
+  letter-spacing: 0.08em;
+}
+
+.ag-saga-grid-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 14px 16px 16px;
+  gap: 6px;
+}
+
+.ag-saga-grid-body h2 {
+  margin: 4px 0 0;
+  font: 800 17px/1.2 var(--jh-font-display);
+  color: var(--jh-text);
+}
+
+.ag-saga-grid-body p {
+  margin: 0;
+  font: 400 12px/1.45 var(--jh-font-sans);
+  color: var(--jh-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ag-saga-grid-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ag-saga-grid-foot .ag-saga-bar {
+  flex: 1;
+  width: auto;
+}
+
+.ag-saga-grid-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font: 700 12px var(--jh-font-sans);
+  color: var(--jh-text-secondary);
+}
+
+/* Selected Timeline Cover Page & Movie List */
+.ag-timeline-detail {
+  display: grid;
+  gap: 20px;
+}
+
+.ag-timeline-detail-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ag-timeline-cover {
+  position: relative;
+  min-height: 240px;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid var(--jh-border);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--saga-accent, #389bff) 25%, #0c0f14), #080a0e);
+  display: flex;
+  align-items: flex-end;
+}
+
+.ag-timeline-cover-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(2px) saturate(1.1);
+  opacity: 0.45;
+  transform: scale(1.04);
+}
+
+.ag-timeline-cover-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(9, 11, 15, 0.25) 0%, rgba(9, 11, 15, 0.94) 85%);
+}
+
+.ag-timeline-cover-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  padding: 26px 24px 22px;
+}
+
+.ag-timeline-cover-content h2 {
+  margin: 10px 0 6px;
+  font: 800 clamp(24px, 4vw, 36px)/1.08 var(--jh-font-display);
+  color: #ffffff;
+}
+
+.ag-timeline-cover-content p {
+  margin: 0;
+  max-width: 620px;
+  font: 400 14px/1.5 var(--jh-font-sans);
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.ag-timeline-cover-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.ag-timeline-cover-foot .ag-saga-progress {
+  align-items: flex-start;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.ag-timeline-detail-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+
+.ag-timeline-movie-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--jh-bg-elevated);
+  border: 1px solid var(--jh-border);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.ag-timeline-movie-row:hover {
+  border-color: var(--saga-accent, #389bff);
+  transform: translateX(3px);
+}
+
+.ag-timeline-movie-row.is-watched {
+  border-color: color-mix(in srgb, var(--saga-accent, #389bff) 55%, var(--jh-border));
+}
+
+.ag-timeline-movie-poster {
+  width: 58px;
+  height: 84px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--jh-surface);
+  border: 1px solid var(--jh-border);
+}
+
+.ag-timeline-movie-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ag-timeline-movie-fallback {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--jh-muted);
+}
+
+.ag-timeline-movie-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.ag-timeline-movie-info h3 {
+  margin: 4px 0 0;
+  font: 700 16px/1.25 var(--jh-font-display);
+  color: var(--jh-text);
+}
+
+.ag-timeline-movie-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 700px) {
+  .ag-saga-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .ag-saga-grid-body {
+    padding: 12px;
+  }
+
+  .ag-saga-grid-body h2 {
+    font-size: 14px;
+  }
+
+  .ag-timeline-cover {
+    min-height: 210px;
+  }
+
+  .ag-timeline-cover-content {
+    padding: 18px 16px;
+  }
+
+  .ag-timeline-movie-row {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .ag-timeline-movie-poster {
+    width: 50px;
+    height: 74px;
+  }
+
+  .ag-timeline-movie-actions {
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 4px;
+    border-top: 1px solid var(--jh-border);
+  }
+}
+
+@media (max-width: 420px) {
+  .ag-saga-card-grid {
+    grid-template-columns: 1fr;
+  }
+}

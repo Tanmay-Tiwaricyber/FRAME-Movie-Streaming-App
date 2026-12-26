@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  ArrowLeft,
   ArrowUpDown,
   Check,
+  ChevronRight,
   Clock,
   Film,
   GitBranch,
@@ -18,6 +20,7 @@ import {
 } from 'lucide-react';
 import { PosterCard } from '@/components/PosterCard';
 import type { Item, Row } from '@/lib/types';
+import { mediaSrc } from '@/lib/media';
 import {
   buildAutoCatalogTrilogies,
   CURATED_TRILOGIES,
@@ -29,6 +32,11 @@ import { readWatchProgress, type WatchProgressEntry } from '@/lib/watchProgress'
 import { readSavedList } from '@/lib/watchlistStore';
 
 const WATCHED_KEY = 'frame-timeline-watched';
+
+type ResolvedMeta = {
+  id?: string;
+  poster?: string;
+};
 
 function readWatchedMap(): Record<string, boolean> {
   if (typeof window === 'undefined') return {};
@@ -43,6 +51,7 @@ export default function TimelinePage() {
   const router = useRouter();
   const [mode, setMode] = useState<'trilogies' | 'chronological'>('trilogies');
   const [sagaCategory, setSagaCategory] = useState<'All' | 'Trilogy' | 'Saga' | 'Franchise' | 'Universe'>('All');
+  const [selectedSagaId, setSelectedSagaId] = useState<string | null>(null);
   const [orderMode, setOrderMode] = useState<'chrono' | 'release'>('chrono');
   const [eraSort, setEraSort] = useState<'newest' | 'oldest'>('newest');
   const [watchedMap, setWatchedMap] = useState<Record<string, boolean>>({});
@@ -53,6 +62,8 @@ export default function TimelinePage() {
   const [marathonSagaId, setMarathonSagaId] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
   const [syncing, setSyncing] = useState(false);
+  const [resolvedMap, setResolvedMap] = useState<Record<string, ResolvedMeta>>({});
+  const requestedQueriesRef = useRef<Set<string>>(new Set());
 
   const syncCatalog = useCallback((silent = false) => {
     if (!silent) setSyncing(true);
@@ -72,8 +83,20 @@ export default function TimelinePage() {
           poster: p.poster,
           kind: p.kind,
         }));
-        setCatalogItems([...fromHome, ...fromMovies, ...fromSeries, ...fromSaved, ...fromProgress]);
+        const merged = [...fromHome, ...fromMovies, ...fromSeries, ...fromSaved, ...fromProgress];
+        setCatalogItems(merged);
         setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+
+        // Pre-populate poster/id matches from live catalog
+        setResolvedMap((prev) => {
+          const next = { ...prev };
+          for (const item of merged) {
+            if (item.poster && !next[item.title.toLowerCase()]) {
+              next[item.title.toLowerCase()] = { id: item.id, poster: item.poster };
+            }
+          }
+          return next;
+        });
       })
       .finally(() => {
         setLoadingCatalog(false);
@@ -124,10 +147,79 @@ export default function TimelinePage() {
     return allSagas.filter((saga) => saga.category === sagaCategory);
   }, [allSagas, sagaCategory]);
 
+  const selectedSaga = useMemo(
+    () => allSagas.find((s) => s.id === selectedSagaId) || null,
+    [allSagas, selectedSagaId],
+  );
+
   const eraGroups = useMemo(() => {
     const groups = groupItemsByTimeline(catalogItems);
     return eraSort === 'oldest' ? [...groups].reverse() : groups;
   }, [catalogItems, eraSort]);
+
+  const resolveEntryMeta = useCallback(async (entry: TrilogyEntry) => {
+    const cacheKey = entry.title.toLowerCase();
+    if (entry.itemId || requestedQueriesRef.current.has(cacheKey)) return;
+    requestedQueriesRef.current.add(cacheKey);
+    try {
+      const res = await fetch(`/api/v1/search?q=${encodeURIComponent(entry.searchQuery)}`);
+      const data = (await res.json()) as { items?: Item[] };
+      const items = data?.items || [];
+      const exact =
+        items.find((item) => item.year === entry.year) ||
+        items.find((item) => item.title.toLowerCase().includes(entry.title.toLowerCase())) ||
+        items[0];
+      if (exact) {
+        setResolvedMap((prev) => ({
+          ...prev,
+          [cacheKey]: { id: exact.id, poster: exact.poster },
+        }));
+      }
+    } catch {
+      /* keep fallback cover */
+    }
+  }, []);
+
+  // Resolve lead cover posters for saga cards
+  useEffect(() => {
+    for (const saga of filteredSagas) {
+      const lead = saga.entries[0];
+      if (lead && !lead.itemId) {
+        void resolveEntryMeta(lead);
+      }
+    }
+  }, [filteredSagas, resolveEntryMeta]);
+
+  // Resolve all movie posters when a timeline card is opened
+  useEffect(() => {
+    if (!selectedSaga) return;
+    for (const entry of selectedSaga.entries) {
+      if (!entry.itemId) {
+        void resolveEntryMeta(entry);
+      }
+    }
+  }, [selectedSaga, resolveEntryMeta]);
+
+  function getEntryMeta(entry: TrilogyEntry): ResolvedMeta {
+    if (entry.itemId) {
+      const match = catalogItems.find((i) => i.id === entry.itemId);
+      return { id: entry.itemId, poster: match?.poster };
+    }
+    const direct = resolvedMap[entry.title.toLowerCase()];
+    if (direct) return direct;
+    const fuzzy = catalogItems.find(
+      (i) => i.title.toLowerCase().includes(entry.title.toLowerCase()) && i.poster,
+    );
+    return fuzzy ? { id: fuzzy.id, poster: fuzzy.poster } : {};
+  }
+
+  function getSagaCoverPoster(saga: TrilogySaga): string | undefined {
+    for (const entry of saga.entries) {
+      const meta = getEntryMeta(entry);
+      if (meta.poster) return mediaSrc(meta.poster);
+    }
+    return undefined;
+  }
 
   function toggleWatched(sagaId: string, entryTitle: string) {
     const key = `${sagaId}:${entryTitle}`;
@@ -143,8 +235,9 @@ export default function TimelinePage() {
   }
 
   async function openEntryInCatalog(sagaId: string, entry: TrilogyEntry) {
-    if (entry.itemId) {
-      router.push(`/title/${encodeURIComponent(entry.itemId)}`);
+    const known = getEntryMeta(entry);
+    if (known.id) {
+      router.push(`/title/${encodeURIComponent(known.id)}`);
       return;
     }
     const key = `${sagaId}:${entry.title}`;
@@ -177,6 +270,11 @@ export default function TimelinePage() {
     return copy.sort((a, b) => a.chronoOrder - b.chronoOrder);
   }
 
+  function openSagaCard(sagaId: string) {
+    setSelectedSagaId(sagaId);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   return (
     <div className="ag-page ag-timeline-page">
       <div className="ag-mobile-top">
@@ -187,7 +285,7 @@ export default function TimelinePage() {
       <header className="ag-page-head">
         <span className="ag-hero-eyebrow">CHRONOLOGY &amp; SAGAS</span>
         <h1>Timeline &amp; Trilogies</h1>
-        <p>Watch iconic trilogies in story or release order, or browse the catalog across eras.</p>
+        <p>Select a trilogy or universe card to open its cover page and watch order.</p>
 
         <div className="ag-explore-head-row">
           <div className="ag-pill-tabs" role="tablist" aria-label="Timeline view mode">
@@ -205,22 +303,13 @@ export default function TimelinePage() {
               role="tab"
               aria-selected={mode === 'chronological'}
               className={mode === 'chronological' ? 'active' : ''}
-              onClick={() => setMode('chronological')}
+              onClick={() => { setMode('chronological'); setSelectedSagaId(null); }}
             >
               <Clock size={14} /> Year Timeline
             </button>
           </div>
 
-          {mode === 'trilogies' ? (
-            <button
-              type="button"
-              className="ag-surprise-pill"
-              onClick={() => setOrderMode((o) => (o === 'chrono' ? 'release' : 'chrono'))}
-            >
-              <ArrowUpDown size={14} />
-              <span>{orderMode === 'chrono' ? 'Order: Story / Chronological' : 'Order: Release Year'}</span>
-            </button>
-          ) : (
+          {mode === 'chronological' && (
             <button
               type="button"
               className="ag-surprise-pill"
@@ -230,6 +319,7 @@ export default function TimelinePage() {
               <span>{eraSort === 'newest' ? 'Newest First' : 'Oldest First'}</span>
             </button>
           )}
+
           <button
             type="button"
             className="ag-surprise-pill"
@@ -271,113 +361,206 @@ export default function TimelinePage() {
             );
           })()}
 
-          <div className="ag-filter-options ag-timeline-filters">
-            {(['All', 'Trilogy', 'Saga', 'Franchise', 'Universe'] as const).map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                className={`ag-filter-chip ${sagaCategory === cat ? 'active' : ''}`}
-                onClick={() => setSagaCategory(cat)}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-
-          <div className="ag-saga-list">
-            {filteredSagas.map((saga) => {
-              const entries = sortedEntries(saga);
-              const completedCount = entries.filter((e) => watchedMap[`${saga.id}:${e.title}`]).length;
+          {selectedSaga ? (
+            (() => {
+              const entries = sortedEntries(selectedSaga);
+              const completedCount = entries.filter((e) => watchedMap[`${selectedSaga.id}:${e.title}`]).length;
               const pct = Math.round((completedCount / entries.length) * 100);
+              const coverPoster = getSagaCoverPoster(selectedSaga);
 
               return (
-                <article
-                  key={saga.id}
-                  className="ag-saga-card"
-                  style={{ '--saga-accent': saga.accent } as React.CSSProperties}
+                <div
+                  className="ag-timeline-detail"
+                  style={{ '--saga-accent': selectedSaga.accent } as React.CSSProperties}
                 >
-                  <div className="ag-saga-head">
-                    <div>
+                  <div className="ag-timeline-detail-bar">
+                    <button
+                      type="button"
+                      className="ag-surprise-pill"
+                      onClick={() => setSelectedSagaId(null)}
+                    >
+                      <ArrowLeft size={14} /> <span>All Timelines</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ag-surprise-pill"
+                      onClick={() => setOrderMode((o) => (o === 'chrono' ? 'release' : 'chrono'))}
+                    >
+                      <ArrowUpDown size={14} />
+                      <span>{orderMode === 'chrono' ? 'Order: Story / Chronological' : 'Order: Release Year'}</span>
+                    </button>
+                  </div>
+
+                  <div className="ag-timeline-cover">
+                    {coverPoster ? (
+                      <img src={coverPoster} alt={selectedSaga.name} className="ag-timeline-cover-bg" />
+                    ) : (
+                      <div className="ag-timeline-cover-fallback" aria-hidden="true" />
+                    )}
+                    <div className="ag-timeline-cover-scrim" aria-hidden="true" />
+                    <div className="ag-timeline-cover-content">
                       <span className="ag-saga-badge">
-                        <GitBranch size={12} /> {saga.category.toUpperCase()} · {entries.length} FILMS {saga.autoDetected ? '· AUTO-DETECTED' : ''}
+                        <GitBranch size={12} /> {selectedSaga.category.toUpperCase()} · {entries.length} FILMS {selectedSaga.autoDetected ? '· AUTO-DETECTED' : ''}
                       </span>
-                      <h2>{saga.name}</h2>
-                      <p>{saga.subtitle}</p>
-                    </div>
-                    <div className="ag-saga-progress">
-                      <span>{completedCount}/{entries.length} watched</span>
-                      <div className="ag-saga-bar">
-                        <span style={{ width: `${pct}%` }} />
+                      <h2>{selectedSaga.name}</h2>
+                      <p>{selectedSaga.subtitle}</p>
+                      <div className="ag-timeline-cover-foot">
+                        <div className="ag-saga-progress">
+                          <span>{completedCount}/{entries.length} watched</span>
+                          <div className="ag-saga-bar">
+                            <span style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="ag-node-watch-btn"
+                          onClick={() => setMarathonSagaId(selectedSaga.id)}
+                        >
+                          <Play size={12} fill="currentColor" />
+                          <span>{marathonSagaId === selectedSaga.id ? 'Marathon Active' : 'Start Marathon'}</span>
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        className="ag-marathon-start-btn"
-                        onClick={() => setMarathonSagaId(saga.id)}
-                      >
-                        <Play size={11} fill="currentColor" /> {marathonSagaId === saga.id ? 'Marathon Active' : 'Start Marathon'}
-                      </button>
                     </div>
                   </div>
 
-                  <ol className="ag-saga-track">
+                  <ol className="ag-timeline-detail-list">
                     {entries.map((entry, idx) => {
-                      const key = `${saga.id}:${entry.title}`;
+                      const key = `${selectedSaga.id}:${entry.title}`;
                       const isWatched = !!watchedMap[key];
                       const isResolving = resolvingKey === key;
+                      const meta = getEntryMeta(entry);
+                      const posterSrc = mediaSrc(meta.poster);
 
                       return (
-                        <li key={entry.title} className={`ag-saga-node ${isWatched ? 'is-watched' : ''}`}>
+                        <li key={entry.title} className={`ag-timeline-movie-row ${isWatched ? 'is-watched' : ''}`}>
                           <div className="ag-node-marker">
                             <button
                               type="button"
                               className={`ag-node-check ${isWatched ? 'checked' : ''}`}
                               aria-label={isWatched ? `Mark ${entry.title} unwatched` : `Mark ${entry.title} watched`}
-                              onClick={() => toggleWatched(saga.id, entry.title)}
+                              onClick={() => toggleWatched(selectedSaga.id, entry.title)}
                               title="Toggle watched"
                             >
-                              {isWatched ? <Check size={13} strokeWidth={2.5} /> : <span>{idx + 1}</span>}
+                              {isWatched ? <Check size={13} strokeWidth={2.5} /> : <span>{String(idx + 1).padStart(2, '0')}</span>}
                             </button>
                             {idx < entries.length - 1 && <span className="ag-node-line" aria-hidden="true" />}
                           </div>
 
-                          <div className="ag-node-body">
+                          <div className="ag-timeline-movie-poster">
+                            {posterSrc ? (
+                              <img src={posterSrc} alt={entry.title} loading="lazy" />
+                            ) : (
+                              <div className="ag-timeline-movie-fallback">
+                                <Film size={18} />
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="ag-timeline-movie-info">
                             <div className="ag-node-meta">
                               <span className="ag-node-year">{entry.year}</span>
-                              {entry.tag && <span className={`ag-node-tag tag-${entry.tag.toLowerCase().replace(/[^a-z]/g, '')}`}>{entry.tag}</span>}
+                              {entry.tag && (
+                                <span className={`ag-node-tag tag-${entry.tag.toLowerCase().replace(/[^a-z]/g, '')}`}>
+                                  {entry.tag}
+                                </span>
+                              )}
                               {entry.note && <span className="ag-node-note">{entry.note}</span>}
                             </div>
                             <h3>{entry.title}</h3>
-                            <div className="ag-node-actions">
-                              <button
-                                type="button"
-                                className="ag-node-watch-btn"
-                                disabled={isResolving}
-                                onClick={() => void openEntryInCatalog(saga.id, entry)}
-                              >
-                                {isResolving ? (
-                                  <LoaderCircle size={13} className="spin" />
-                                ) : (
-                                  <Play size={12} fill="currentColor" />
-                                )}
-                                <span>{isResolving ? 'Finding…' : 'Watch'}</span>
-                              </button>
-                              <Link
-                                href={`/search?q=${encodeURIComponent(entry.searchQuery)}`}
-                                className="ag-node-search-btn"
-                                aria-label={`Search ${entry.title}`}
-                              >
-                                <Search size={13} />
-                              </Link>
-                            </div>
+                          </div>
+
+                          <div className="ag-timeline-movie-actions">
+                            <button
+                              type="button"
+                              className="ag-node-watch-btn"
+                              disabled={isResolving}
+                              onClick={() => void openEntryInCatalog(selectedSaga.id, entry)}
+                            >
+                              {isResolving ? (
+                                <LoaderCircle size={13} className="spin" />
+                              ) : (
+                                <Play size={12} fill="currentColor" />
+                              )}
+                              <span>{isResolving ? 'Finding…' : 'Watch'}</span>
+                            </button>
+                            <Link
+                              href={`/search?q=${encodeURIComponent(entry.searchQuery)}`}
+                              className="ag-node-search-btn"
+                              aria-label={`Search ${entry.title}`}
+                            >
+                              <Search size={13} />
+                            </Link>
                           </div>
                         </li>
                       );
                     })}
                   </ol>
-                </article>
+                </div>
               );
-            })}
-          </div>
+            })()
+          ) : (
+            <>
+              <div className="ag-filter-options ag-timeline-filters">
+                {(['All', 'Trilogy', 'Saga', 'Franchise', 'Universe'] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={`ag-filter-chip ${sagaCategory === cat ? 'active' : ''}`}
+                    onClick={() => setSagaCategory(cat)}
+                  >
+                    {cat}
+                  </button>
+                ))}
+              </div>
+
+              <div className="ag-saga-card-grid">
+                {filteredSagas.map((saga) => {
+                  const completedCount = saga.entries.filter((e) => watchedMap[`${saga.id}:${e.title}`]).length;
+                  const pct = Math.round((completedCount / saga.entries.length) * 100);
+                  const coverPoster = getSagaCoverPoster(saga);
+
+                  return (
+                    <button
+                      key={saga.id}
+                      type="button"
+                      className="ag-saga-grid-card"
+                      style={{ '--saga-accent': saga.accent } as React.CSSProperties}
+                      onClick={() => openSagaCard(saga.id)}
+                    >
+                      <div className="ag-saga-grid-art">
+                        {coverPoster ? (
+                          <img src={coverPoster} alt={saga.name} loading="lazy" />
+                        ) : (
+                          <div className="ag-saga-grid-fallback">
+                            <GitBranch size={28} />
+                          </div>
+                        )}
+                        <div className="ag-saga-grid-scrim" aria-hidden="true" />
+                        <span className="ag-saga-grid-count">{saga.entries.length} FILMS</span>
+                        {saga.autoDetected && <span className="ag-saga-grid-auto">AUTO</span>}
+                      </div>
+
+                      <div className="ag-saga-grid-body">
+                        <span className="ag-saga-badge">
+                          <GitBranch size={11} /> {saga.category.toUpperCase()}
+                        </span>
+                        <h2>{saga.name}</h2>
+                        <p>{saga.subtitle}</p>
+                        <div className="ag-saga-grid-foot">
+                          <div className="ag-saga-bar">
+                            <span style={{ width: `${pct}%` }} />
+                          </div>
+                          <span className="ag-saga-grid-open">
+                            {completedCount}/{saga.entries.length} <ChevronRight size={14} />
+                          </span>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </section>
       ) : (
         <section className="ag-section" aria-label="Chronological catalog timeline">
