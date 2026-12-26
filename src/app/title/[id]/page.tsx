@@ -3,8 +3,8 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
-  ArrowLeft, Bookmark, Check, ChevronRight, Clock, ExternalLink, Eye, EyeOff,
-  Film, Folder, Play, Share2, Star, Tv, X,
+  ArrowLeft, Bookmark, Check, ChevronRight, Clock, Copy, ExternalLink, Eye, EyeOff,
+  Film, Folder, LoaderCircle, Play, Share2, Star, Tv, X,
 } from 'lucide-react';
 import { PosterCard } from '@/components/PosterCard';
 import type { Detail, Item } from '@/lib/types';
@@ -40,6 +40,9 @@ export default function TitlePage() {
   const [spoilerShield, setSpoilerShield] = useState(true);
   const [noteRevealed, setNoteRevealed] = useState(false);
   const [trailerOpen, setTrailerOpen] = useState(false);
+  const [trailerVideoId, setTrailerVideoId] = useState<string | null>(null);
+  const [trailerLoading, setTrailerLoading] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [similarItems, setSimilarItems] = useState<Item[]>([]);
   const [similarLoading, setSimilarLoading] = useState(true);
 
@@ -158,14 +161,56 @@ export default function TitlePage() {
     showToast('Rating logged to diary');
   }
 
-  async function shareTitle() {
+  async function copyUrlFallback(url: string): Promise<boolean> {
     try {
-      if (navigator.share) await navigator.share({ title: activityItem.title, url: window.location.href });
-      else {
-        await navigator.clipboard.writeText(window.location.href);
-        showToast('Link copied to clipboard');
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        return true;
       }
-    } catch { /* share sheet dismissed */ }
+    } catch { /* try execCommand fallback */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function shareTitle() {
+    const url = window.location.href;
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: activityItem.title, text: `Watch ${activityItem.title} on FRAME`, url });
+        return;
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+      }
+    }
+    const copied = await copyUrlFallback(url);
+    if (copied) showToast('Link copied to clipboard');
+    setShareOpen(true);
+  }
+
+  async function openTrailer() {
+    setTrailerOpen(true);
+    if (trailerVideoId) return;
+    setTrailerLoading(true);
+    try {
+      const res = await fetch(`/api/v1/trailer?q=${encodeURIComponent(trailerQuery)}`);
+      const data = (await res.json()) as { videoId?: string | null };
+      setTrailerVideoId(data?.videoId || null);
+    } catch {
+      setTrailerVideoId(null);
+    } finally {
+      setTrailerLoading(false);
+    }
   }
 
   function handleStatusChange(next: WatchStatus) {
@@ -244,7 +289,7 @@ export default function TitlePage() {
 
           <div className="movie-actions">
             {watchHref ? <Link className="movie-primary-action" href={watchHref}><Play size={17} fill="currentColor"/> {progress && progress.currentTime > 15 ? `Resume (${formatPlaybackTime(progress.currentTime)})` : detail.kind === 'series' ? 'Choose an episode' : 'Watch now'}</Link> : <span className="movie-primary-action is-disabled"><Film size={16}/> No source available</span>}
-            <button type="button" className="movie-list-action" onClick={() => setTrailerOpen(true)}><Tv size={16}/> Trailer</button>
+            <button type="button" className="movie-list-action" onClick={() => void openTrailer()}><Tv size={16}/> Trailer</button>
             <button className={`movie-list-action ${saved ? 'is-saved' : ''}`} onClick={toggleSaved}><Bookmark size={16} fill={saved ? 'currentColor' : 'none'}/>{saved ? 'In My Box' : 'Add to watchlist'}</button>
             <button className={`lb-title-log-button ${logged ? 'is-logged' : ''}`} type="button" onClick={logRating}><Check size={15}/>{logged ? 'Logged' : 'Log'}</button>
           </div>
@@ -275,6 +320,52 @@ export default function TitlePage() {
         </div>
       </section>
 
+      {shareOpen && (
+        <div className="watch-shortcuts-modal" role="dialog" aria-label="Share title">
+          <div className="watch-shortcuts-card ag-share-modal">
+            <div className="watch-shortcuts-head">
+              <span>SHARE · {meta.name || detail.title}</span>
+              <button type="button" onClick={() => setShareOpen(false)} aria-label="Close share dialog"><X size={16} /></button>
+            </div>
+            <div className="ag-share-copy-row">
+              <input readOnly value={typeof window !== 'undefined' ? window.location.href : ''} aria-label="Title link" />
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await copyUrlFallback(window.location.href);
+                  showToast(ok ? 'Link copied!' : 'Copy the URL manually');
+                }}
+              >
+                <Copy size={14} /> Copy
+              </button>
+            </div>
+            <div className="ag-share-socials">
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(`Watch ${meta.name || detail.title} on FRAME: ${typeof window !== 'undefined' ? window.location.href : ''}`)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                WhatsApp <ExternalLink size={12} />
+              </a>
+              <a
+                href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Watch ${meta.name || detail.title} on FRAME`)}&url=${encodeURIComponent(typeof window !== 'undefined' ? window.location.href : '')}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                X / Twitter <ExternalLink size={12} />
+              </a>
+              <a
+                href={`https://t.me/share/url?url=${encodeURIComponent(typeof window !== 'undefined' ? window.location.href : '')}&text=${encodeURIComponent(meta.name || detail.title)}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Telegram <ExternalLink size={12} />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
       {trailerOpen && (
         <div className="watch-shortcuts-modal" role="dialog" aria-label="Trailer preview">
           <div className="watch-shortcuts-card ag-trailer-modal">
@@ -283,12 +374,32 @@ export default function TitlePage() {
               <button type="button" onClick={() => setTrailerOpen(false)} aria-label="Close trailer"><X size={16} /></button>
             </div>
             <div className="ag-trailer-frame">
-              <iframe
-                src={`https://www.youtube.com/embed?listType=search&list=${encodeURIComponent(trailerQuery)}`}
-                title={`${meta.name || detail.title} trailer`}
-                allow="autoplay; encrypted-media; picture-in-picture"
-                allowFullScreen
-              />
+              {trailerLoading ? (
+                <div className="ag-trailer-loading">
+                  <LoaderCircle className="spin" size={24} />
+                  <span>Finding official trailer…</span>
+                </div>
+              ) : trailerVideoId ? (
+                <iframe
+                  src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(trailerVideoId)}?autoplay=1&rel=0`}
+                  title={`${meta.name || detail.title} trailer`}
+                  allow="autoplay; encrypted-media; picture-in-picture"
+                  allowFullScreen
+                />
+              ) : (
+                <div className="ag-trailer-loading">
+                  <Tv size={26} />
+                  <span>Embedded trailer unavailable in this region.</span>
+                  <a
+                    className="ag-trailer-yt-btn"
+                    href={`https://www.youtube.com/results?search_query=${encodeURIComponent(trailerQuery)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Watch on YouTube <ExternalLink size={14} />
+                  </a>
+                </div>
+              )}
             </div>
             <div className="ag-trailer-foot">
               <a href={`https://www.youtube.com/results?search_query=${encodeURIComponent(trailerQuery)}`} target="_blank" rel="noreferrer">
