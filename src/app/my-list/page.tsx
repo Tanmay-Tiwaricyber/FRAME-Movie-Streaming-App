@@ -2,12 +2,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  ArrowLeft, ArrowRight, BellRing, BookmarkPlus, ChevronRight,
-  Download, Edit3, Flame, Settings, Trophy, Upload, X,
+  ArrowLeft, ArrowRight, BellRing, BookmarkPlus, ChevronDown, ChevronRight, ChevronUp,
+  Code2, Download, Edit3, Flame, History, Info, Settings, Sparkles, Trophy, Upload, X,
 } from 'lucide-react';
 import type { Item } from '@/lib/types';
 import { mediaSrc } from '@/lib/media';
 import { readActivity, recordActivity, type FrameActivity } from '@/lib/activity';
+import { APP_INFO, APP_VERSION_HISTORY } from '@/lib/appUpdates';
 import {
   exportFrameBackup,
   importFrameBackup,
@@ -47,6 +48,7 @@ export default function MyList() {
   const [draftName, setDraftName] = useState('frame.viewer');
   const [editOpen, setEditOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [backupNotice, setBackupNotice] = useState('');
   const importRef = useRef<HTMLInputElement>(null);
 
@@ -238,6 +240,72 @@ export default function MyList() {
       <section className="lb-profile-section lb-activity-section">
         <div className="lb-section-heading"><div><span className="lb-eyebrow">YOUR LATEST PICK</span><h2>Recent activity</h2></div><Link href="/activity">See all <ChevronRight size={15}/></Link></div>
         {recent ? <article className="lb-activity-card">{recentPoster ? <Link className="lb-activity-poster" href={`/title/${encodeURIComponent(recent.id)}`}><img src={recentPoster} alt={`${recent.title} poster`}/></Link> : <div className="lb-activity-poster lb-poster-empty">F</div>}<div className="lb-activity-details"><span className="lb-eyebrow">{activity[0]?.action === 'rated' ? 'LATEST RATING' : activity[0]?.action === 'removed' ? 'RECENTLY REMOVED' : items.length ? 'LATEST SAVED' : 'FRAME CATALOG PICK'}</span><h3>{recent.title}</h3><p>{recent.year || recent.season || 'From the FRAME catalog'} <i/> {recent.kind || 'FEATURED'}</p><div className="lb-rating-top"><span>YOUR RATING</span><strong>{rating.toFixed(1)}<small>/5</small></strong></div><input aria-label={`Rate ${recent.title} from zero to five`} className="lb-rating-slider" type="range" min="0" max="5" step="0.5" value={rating} onChange={event => updateRating(Number(event.target.value))} onPointerUp={() => { if (recent) recordActivity('rated', recent, rating); }} onKeyUp={() => { if (recent) recordActivity('rated', recent, rating); }} style={{ '--rating-progress': `${rating * 20}%` } as React.CSSProperties}/><div className="lb-rating-scale"><span>Not for me</span><span>Love it</span></div></div><Link className="lb-activity-open" href={`/title/${encodeURIComponent(recent.id)}`} aria-label={`Open ${recent.title}`}><ChevronRight size={18}/></Link></article> : <div className="lb-profile-empty"><span className="lb-empty-avatar">F</span><div><b>No activity yet.</b><span>Pick something that catches your eye.</span></div><Link href="/explore">Discover <ArrowRight size={14}/></Link></div>}
+      </section>
+
+      <section className="lb-diary-card ag-about-card" id="about-app" aria-label="About App and Version History">
+        <div className="lb-diary-heading">
+          <div>
+            <span className="lb-eyebrow">ABOUT APP · {APP_INFO.currentVersion}</span>
+            <h2>{APP_INFO.name}</h2>
+          </div>
+          <Info size={18} />
+        </div>
+        <p className="ag-about-tagline">{APP_INFO.tagline}</p>
+
+        <div className="ag-dev-banner">
+          <div className="ag-dev-icon"><Code2 size={18} /></div>
+          <div className="ag-dev-copy">
+            <span className="lb-eyebrow">DEVELOPED BY</span>
+            <strong>{APP_INFO.developer} <small>aka {APP_INFO.developerAlias}</small></strong>
+          </div>
+          <div className="ag-dev-stack">
+            {APP_INFO.stack.map((tech) => <span key={tech}>{tech}</span>)}
+          </div>
+        </div>
+
+        <div className="ag-latest-updates">
+          <div className="ag-latest-head">
+            <span><Sparkles size={13} /> WHAT&apos;S NEW IN {APP_INFO.currentVersion}</span>
+            <small>{APP_VERSION_HISTORY[0].date}</small>
+          </div>
+          <ul>
+            {APP_VERSION_HISTORY[0].highlights.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </div>
+
+        <button
+          type="button"
+          className="ag-history-toggle"
+          aria-expanded={historyOpen}
+          onClick={() => setHistoryOpen((v) => !v)}
+        >
+          <History size={15} />
+          <span>{historyOpen ? 'Hide Version History & Updates' : `View Version History & Updates (${APP_VERSION_HISTORY.length} releases)`}</span>
+          {historyOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        </button>
+
+        {historyOpen && (
+          <div className="ag-version-list" role="region" aria-label="Full version history">
+            {APP_VERSION_HISTORY.map((release) => (
+              <article key={release.version} className="ag-version-item">
+                <div className="ag-version-head">
+                  <div className="ag-version-title">
+                    <span className={`ag-version-badge tag-${release.tag.toLowerCase()}`}>{release.version}</span>
+                    <strong>{release.title}</strong>
+                  </div>
+                  <small>{release.date}</small>
+                </div>
+                <ul>
+                  {release.highlights.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
     </div>

@@ -130,7 +130,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <main className="main-content">
       {children}
     </main>
-    <footer className="rc-footer"><span>FRAME © 2026</span><Link href="/explore">Browse Catalog</Link></footer>
+    <footer className="rc-footer"><span>FRAME © 2026 · Built by Tanmay Tiwari</span><div style={{ display: 'flex', gap: '14px' }}><Link href="/my-list#about-app">About App</Link><Link href="/explore">Browse Catalog</Link></div></footer>
     <div className="ag-dock-wrap" aria-label="Quick navigation">
       <nav className="ag-dock-pill">
         {nav.map(({ href, label, icon: Icon }) => (
