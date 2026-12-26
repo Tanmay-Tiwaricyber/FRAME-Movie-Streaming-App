@@ -7,7 +7,7 @@ import '../watch.css';
 import '../remote.css';
 import {
   ArrowDownToLine, ArrowLeft, ArrowUpRight, Captions, Check, ChevronLeft, ChevronRight,
-  CircleAlert, Clapperboard, Download, ExternalLink, FastForward, Keyboard, LoaderCircle,
+  CircleAlert, Clapperboard, Download, ExternalLink, FastForward, Keyboard, Languages, LoaderCircle,
   Lock, Maximize2, Minimize2, Monitor, MonitorPlay, Moon, PictureInPicture2, Play,
   Radio, RefreshCw, RotateCcw, RotateCw, Settings2, SkipForward, Unlock, Users,
   Volume2, VolumeX, X,
@@ -17,7 +17,7 @@ import {
   getTitleProgress,
   saveWatchProgress,
 } from '@/lib/watchProgress';
-import { extractStreamTags, parseSubtitleFile, type SubtitleCue } from '@/lib/subtitles';
+import { extractAudioLanguage, extractStreamTags, parseSubtitleFile, type SubtitleCue } from '@/lib/subtitles';
 
 type Host = { id: string; name: string; k: string };
 type Episode = { ep: string | null; hosts: Host[] };
@@ -79,6 +79,11 @@ function WatchContent() {
   const [subSize, setSubSize] = useState<'sm' | 'md' | 'lg'>('md');
   const [subBg, setSubBg] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
+
+  // Audio track & language switching state
+  const [audioTracks, setAudioTracks] = useState<{ index: number; label: string; lang: string; enabled: boolean }[]>([]);
+  const [audioOpen, setAudioOpen] = useState(false);
+  const [audioFilter, setAudioFilter] = useState('All');
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const videoWindowRef = useRef<HTMLDivElement>(null);
@@ -368,12 +373,58 @@ function WatchContent() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [playerUrl, screenLocked, jumpPlayback, toggleMute, toggleFullscreen, togglePiP, showFeedback, hasNextEpisode, chooseEpisode, selectedEpisodeIndex]);
 
+  const availableAudioLangs = useMemo(() => {
+    const langs = new Set<string>();
+    for (const opt of options) {
+      const lang = extractAudioLanguage(opt.name);
+      if (lang) langs.add(lang);
+    }
+    return Array.from(langs);
+  }, [options]);
+
+  const filteredOptions = useMemo(() => {
+    if (audioFilter === 'All') return options;
+    return options.filter((opt) => extractAudioLanguage(opt.name) === audioFilter);
+  }, [options, audioFilter]);
+
+  function syncVideoAudioTracks() {
+    const video = videoRef.current as (HTMLVideoElement & {
+      audioTracks?: ArrayLike<{ label?: string; language?: string; enabled: boolean }>;
+    }) | null;
+    if (!video?.audioTracks || video.audioTracks.length === 0) {
+      setAudioTracks([]);
+      return;
+    }
+    const list = Array.from(video.audioTracks).map((track, index) => ({
+      index,
+      label: track.label || track.language || `Track ${index + 1}`,
+      lang: track.language || '',
+      enabled: track.enabled,
+    }));
+    setAudioTracks(list);
+  }
+
+  function switchEmbeddedAudioTrack(targetIndex: number) {
+    const video = videoRef.current as (HTMLVideoElement & {
+      audioTracks?: ArrayLike<{ label?: string; language?: string; enabled: boolean }>;
+    }) | null;
+    if (!video?.audioTracks) return;
+    for (let i = 0; i < video.audioTracks.length; i++) {
+      video.audioTracks[i].enabled = i === targetIndex;
+    }
+    syncVideoAudioTracks();
+    const chosen = video.audioTracks[targetIndex];
+    showFeedback(`Audio: ${chosen?.label || chosen?.language || `Track ${targetIndex + 1}`}`);
+    setAudioOpen(false);
+  }
   const activeSubtitle = useMemo(() => {
     if (!subCues.length) return '';
     const adjusted = currentTime + subOffset;
     const cue = subCues.find((c) => adjusted >= c.start && adjusted <= c.end);
     return cue?.text || '';
   }, [subCues, currentTime, subOffset]);
+
+  // Keep reference to activeSubtitle before chooseHost
 
   async function chooseHost(host: Host) {
     setSelectedHostKey(host.k);
@@ -612,12 +663,14 @@ function WatchContent() {
               onError={handlePlayerError}
               onCanPlay={() => {
                 setPlayerError(false);
+                syncVideoAudioTracks();
                 if (!syncAppliedRef.current && Number.isFinite(syncTimeParam) && syncTimeParam > 0 && videoRef.current) {
                   syncAppliedRef.current = true;
                   videoRef.current.currentTime = syncTimeParam;
                   showFeedback(`Synced to ${formatPlaybackTime(syncTimeParam)}`);
                 }
               }}
+              onLoadedMetadata={syncVideoAudioTracks}
               onTimeUpdate={handleVideoTimeUpdate}
               onPause={() => persistProgress(true)}
               onVolumeChange={() => { if (videoRef.current) setIsMuted(videoRef.current.muted); }}
@@ -701,6 +754,7 @@ function WatchContent() {
                 {!screenLocked && (
                   <>
                     <button type="button" className="player-settings-trigger" aria-label="Watch Together sync link" title="Watch Together sync link" onClick={() => void copyWatchTogetherLink()}><Users size={16}/></button>
+                    <button type="button" className="player-settings-trigger" aria-label="Audio track and language" title="Change audio track / language" aria-expanded={audioOpen} onClick={() => { setAudioOpen(v => !v); setSettingsOpen(false); }}><Languages size={16}/><span>Audio</span></button>
                     <button type="button" className="player-settings-trigger" aria-label="Load subtitle file" title="Load .vtt / .srt subtitles" onClick={() => subInputRef.current?.click()}><Captions size={16}/></button>
                     <input ref={subInputRef} type="file" accept=".vtt,.srt,text/vtt" hidden onChange={handleSubtitleUpload} />
                     <button type="button" className="player-settings-trigger" aria-label={isMuted ? 'Unmute' : 'Mute'} title={isMuted ? 'Unmute (M)' : 'Mute (M)'} onClick={toggleMute}>{isMuted ? <VolumeX size={16}/> : <Volume2 size={16}/>}</button>
@@ -711,6 +765,55 @@ function WatchContent() {
                   </>
                 )}
               </div>
+              {audioOpen && !screenLocked && (
+                <div className="player-settings-menu" role="group" aria-label="Audio tracks and languages">
+                  <div className="player-settings-heading">
+                    <span>AUDIO / LANGUAGE</span>
+                    <button type="button" onClick={() => setAudioOpen(false)} aria-label="Close audio menu"><X size={15}/></button>
+                  </div>
+                  {audioTracks.length > 0 ? (
+                    <div className="ag-audio-track-list">
+                      {audioTracks.map((track) => (
+                        <button
+                          key={track.index}
+                          type="button"
+                          className={`ag-audio-track-btn ${track.enabled ? 'active' : ''}`}
+                          onClick={() => switchEmbeddedAudioTrack(track.index)}
+                        >
+                          <span>{track.label}{track.lang ? ` (${track.lang.toUpperCase()})` : ''}</span>
+                          {track.enabled && <Check size={14} />}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="player-setting-row">
+                      <span><b>Embedded audio</b><small>Browser exposes single track</small></span>
+                    </div>
+                  )}
+                  {options.length > 1 && (
+                    <label className="player-setting-row player-source-setting">
+                      <span><b>Audio stream</b><small>Switch dubbed / dual-audio source</small></span>
+                      <select
+                        value={activeOption?.ks || ''}
+                        onChange={(event) => {
+                          const opt = options.find((item) => item.ks === event.target.value);
+                          if (opt) { void startStream(opt); setAudioOpen(false); }
+                        }}
+                        aria-label="Audio stream source"
+                      >
+                        {options.map((opt, idx) => {
+                          const lang = extractAudioLanguage(opt.name);
+                          return (
+                            <option key={`aud-${opt.ks}-${idx}`} value={opt.ks}>
+                              {lang ? `[${lang}] ` : ''}{opt.name}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              )}
               {settingsOpen && !screenLocked && <div className="player-settings-menu" role="group" aria-label="Player settings">
                 <div className="player-settings-heading"><span>PLAYER SETTINGS</span><button type="button" onClick={() => setSettingsOpen(false)} aria-label="Close player settings"><X size={15}/></button></div>
                 <label className="player-setting-row"><span><b>Playback speed</b><small>Adjust the pace</small></span><select value={playbackRate} onChange={event => setPlaybackRate(Number(event.target.value))}><option value="0.75">0.75×</option><option value="1">Normal</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select></label>
@@ -816,7 +919,24 @@ function WatchContent() {
 
         <section className="watch-panel playback-panel">
           <div className="watch-panel-head"><div className="panel-index">02</div><div><span className="section-kicker">SOURCE DETAILS</span><h2>{selectedHost?.name || 'Playback options'}</h2></div><span className={`source-indicator ${selectedHost ? 'source-ready' : ''}`}><i/>{selectedHost ? 'READY' : 'IDLE'}</span></div>
-          {resolving ? <div className="watch-loading"><LoaderCircle className="spin" size={17}/> Checking this host</div> : options.length ? <div className="option-list">{options.map((option, index) => { const tags = extractStreamTags(option.name); return <div className="playback-option" key={`${option.ks || option.k || option.id}-${index}`}><div className="option-info"><span className="option-symbol"><Radio size={15}/></span><span><b>{option.name}</b><small>{option.kind || 'Direct source'}{tags.length ? ` · ${tags.join(' · ')}` : ''}</small></span></div><div className="option-actions"><button type="button" className="watch-action watch-action-play" disabled={!!starting || !!downloading} onClick={() => startStream(option)}>{starting === option.ks ? <LoaderCircle className="spin" size={14}/> : <Play size={13} fill="currentColor"/>}<span>{starting === option.ks ? 'Starting' : 'Watch'}</span></button><button type="button" className="watch-action watch-action-download" disabled={!!starting || !!downloading} onClick={() => prepareDownload(option)}>{downloading === option.ks ? <LoaderCircle className="spin" size={14}/> : <ArrowDownToLine size={14}/>}<span>{downloading === option.ks ? 'Preparing' : 'Download'}</span></button></div></div>; })}</div> : <div className="playback-empty"><span className="empty-signal"><Radio size={17}/></span><p>{selectedHost ? 'No options reported for this host.' : 'Select an episode and host to load its playback options.'}</p></div>}
+          {resolving ? <div className="watch-loading"><LoaderCircle className="spin" size={17}/> Checking this host</div> : options.length ? <>
+            {availableAudioLangs.length > 1 && (
+              <div className="ag-audio-filter-bar" aria-label="Filter by audio language">
+                <span><Languages size={13} /> Audio:</span>
+                {['All', ...availableAudioLangs].map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    className={`ag-audio-chip ${audioFilter === lang ? 'active' : ''}`}
+                    onClick={() => setAudioFilter(lang)}
+                  >
+                    {lang}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="option-list">{filteredOptions.map((option, index) => { const tags = extractStreamTags(option.name); return <div className="playback-option" key={`${option.ks || option.k || option.id}-${index}`}><div className="option-info"><span className="option-symbol"><Radio size={15}/></span><span><b>{option.name}</b><small>{option.kind || 'Direct source'}{tags.length ? ` · ${tags.join(' · ')}` : ''}</small></span></div><div className="option-actions"><button type="button" className="watch-action watch-action-play" disabled={!!starting || !!downloading} onClick={() => startStream(option)}>{starting === option.ks ? <LoaderCircle className="spin" size={14}/> : <Play size={13} fill="currentColor"/>}<span>{starting === option.ks ? 'Starting' : 'Watch'}</span></button><button type="button" className="watch-action watch-action-download" disabled={!!starting || !!downloading} onClick={() => prepareDownload(option)}>{downloading === option.ks ? <LoaderCircle className="spin" size={14}/> : <ArrowDownToLine size={14}/>}<span>{downloading === option.ks ? 'Preparing' : 'Download'}</span></button></div></div>; })}</div>
+          </> : <div className="playback-empty"><span className="empty-signal"><Radio size={17}/></span><p>{selectedHost ? 'No options reported for this host.' : 'Select an episode and host to load its playback options.'}</p></div>}
         </section>
       </div>
 

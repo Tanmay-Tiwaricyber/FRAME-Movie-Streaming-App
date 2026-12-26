@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -12,18 +12,21 @@ import {
   Layers,
   LoaderCircle,
   Play,
+  RefreshCw,
   Search,
   Sparkles,
 } from 'lucide-react';
 import { PosterCard } from '@/components/PosterCard';
 import type { Item, Row } from '@/lib/types';
 import {
+  buildAutoCatalogTrilogies,
   CURATED_TRILOGIES,
   groupItemsByTimeline,
   type TrilogyEntry,
   type TrilogySaga,
 } from '@/lib/timelines';
 import { readWatchProgress, type WatchProgressEntry } from '@/lib/watchProgress';
+import { readSavedList } from '@/lib/watchlistStore';
 
 const WATCHED_KEY = 'frame-timeline-watched';
 
@@ -48,38 +51,78 @@ export default function TimelinePage() {
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [resolvingKey, setResolvingKey] = useState('');
   const [marathonSagaId, setMarathonSagaId] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string>('');
+  const [syncing, setSyncing] = useState(false);
+
+  const syncCatalog = useCallback((silent = false) => {
+    if (!silent) setSyncing(true);
+    Promise.all([
+      fetch('/api/v1/home', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { rows: [] })).catch(() => ({ rows: [] })),
+      fetch('/api/v1/browse?type=movie', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { items: [] })).catch(() => ({ items: [] })),
+      fetch('/api/v1/browse?type=series', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : { items: [] })).catch(() => ({ items: [] })),
+    ])
+      .then(([homeData, movieData, seriesData]) => {
+        const fromHome = ((homeData?.rows || []) as Row[]).flatMap((r) => r.items || []);
+        const fromMovies = (movieData?.items || []) as Item[];
+        const fromSeries = (seriesData?.items || []) as Item[];
+        const fromSaved = readSavedList();
+        const fromProgress: Item[] = readWatchProgress().map((p) => ({
+          id: p.id,
+          title: p.title,
+          poster: p.poster,
+          kind: p.kind,
+        }));
+        setCatalogItems([...fromHome, ...fromMovies, ...fromSeries, ...fromSaved, ...fromProgress]);
+        setLastSyncedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      })
+      .finally(() => {
+        setLoadingCatalog(false);
+        setSyncing(false);
+      });
+  }, []);
 
   useEffect(() => {
     setWatchedMap(readWatchedMap());
     setProgressList(readWatchProgress());
-    const syncProgress = () => setProgressList(readWatchProgress());
-    window.addEventListener('frame-progress-changed', syncProgress);
+    const syncProgress = () => {
+      setProgressList(readWatchProgress());
+      syncCatalog(true);
+    };
+    syncCatalog(false);
 
-    let active = true;
-    Promise.all([
-      fetch('/api/v1/home').then((r) => (r.ok ? r.json() : { rows: [] })).catch(() => ({ rows: [] })),
-      fetch('/api/v1/browse?type=movie').then((r) => (r.ok ? r.json() : { items: [] })).catch(() => ({ items: [] })),
-    ])
-      .then(([homeData, browseData]) => {
-        if (!active) return;
-        const fromHome = ((homeData?.rows || []) as Row[]).flatMap((r) => r.items || []);
-        const fromBrowse = (browseData?.items || []) as Item[];
-        setCatalogItems([...fromHome, ...fromBrowse]);
-      })
-      .finally(() => {
-        if (active) setLoadingCatalog(false);
-      });
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncCatalog(true);
+    };
+    const interval = window.setInterval(() => syncCatalog(true), 60000);
+
+    window.addEventListener('frame-progress-changed', syncProgress);
+    window.addEventListener('frame-list-changed', syncProgress);
+    window.addEventListener('frame-activity-changed', syncProgress);
+    window.addEventListener('focus', syncProgress);
+    document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
-      active = false;
+      window.clearInterval(interval);
       window.removeEventListener('frame-progress-changed', syncProgress);
+      window.removeEventListener('frame-list-changed', syncProgress);
+      window.removeEventListener('frame-activity-changed', syncProgress);
+      window.removeEventListener('focus', syncProgress);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, []);
+  }, [syncCatalog]);
+
+  const allSagas = useMemo(() => {
+    const auto = buildAutoCatalogTrilogies(
+      catalogItems,
+      CURATED_TRILOGIES.map((s) => s.name),
+    );
+    return [...auto, ...CURATED_TRILOGIES];
+  }, [catalogItems]);
 
   const filteredSagas = useMemo(() => {
-    if (sagaCategory === 'All') return CURATED_TRILOGIES;
-    return CURATED_TRILOGIES.filter((saga) => saga.category === sagaCategory);
-  }, [sagaCategory]);
+    if (sagaCategory === 'All') return allSagas;
+    return allSagas.filter((saga) => saga.category === sagaCategory);
+  }, [allSagas, sagaCategory]);
 
   const eraGroups = useMemo(() => {
     const groups = groupItemsByTimeline(catalogItems);
@@ -100,6 +143,10 @@ export default function TimelinePage() {
   }
 
   async function openEntryInCatalog(sagaId: string, entry: TrilogyEntry) {
+    if (entry.itemId) {
+      router.push(`/title/${encodeURIComponent(entry.itemId)}`);
+      return;
+    }
     const key = `${sagaId}:${entry.title}`;
     setResolvingKey(key);
     try {
@@ -183,13 +230,23 @@ export default function TimelinePage() {
               <span>{eraSort === 'newest' ? 'Newest First' : 'Oldest First'}</span>
             </button>
           )}
+          <button
+            type="button"
+            className="ag-surprise-pill"
+            onClick={() => syncCatalog(false)}
+            disabled={syncing}
+            title="Sync latest movies into timeline"
+          >
+            <RefreshCw size={13} className={syncing ? 'spin' : ''} />
+            <span>{lastSyncedAt ? `Synced ${lastSyncedAt}` : 'Auto-Sync'}</span>
+          </button>
         </div>
       </header>
 
       {mode === 'trilogies' ? (
         <section className="ag-section" aria-label="Curated trilogies and sagas">
           {marathonSagaId && (() => {
-            const activeSaga = CURATED_TRILOGIES.find((s) => s.id === marathonSagaId);
+            const activeSaga = allSagas.find((s) => s.id === marathonSagaId);
             if (!activeSaga) return null;
             const ordered = sortedEntries(activeSaga);
             const nextEntry = ordered.find((e) => !watchedMap[`${activeSaga.id}:${e.title}`]) || ordered[0];
@@ -242,7 +299,7 @@ export default function TimelinePage() {
                   <div className="ag-saga-head">
                     <div>
                       <span className="ag-saga-badge">
-                        <GitBranch size={12} /> {saga.category.toUpperCase()} · {entries.length} FILMS
+                        <GitBranch size={12} /> {saga.category.toUpperCase()} · {entries.length} FILMS {saga.autoDetected ? '· AUTO-DETECTED' : ''}
                       </span>
                       <h2>{saga.name}</h2>
                       <p>{saga.subtitle}</p>

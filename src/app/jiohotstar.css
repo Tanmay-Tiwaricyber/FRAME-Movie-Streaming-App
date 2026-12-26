@@ -1545,8 +1545,11 @@ body {
 }
 
 @media (max-width: 700px) {
-  .lb-shell-home .rc-header,
-  .ag-tab-screen .rc-header {
+  .lb-shell-home .rc-header {
+    display: none !important;
+  }
+
+  .ag-tab-screen:not(.lb-shell-home) .ag-mobile-top {
     display: none !important;
   }
 
@@ -1558,7 +1561,7 @@ body {
     max-width: 100% !important;
     margin: 0 !important;
     overflow-x: hidden !important;
-    padding-top: calc(env(safe-area-inset-top, 0px) + 16px) !important;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 114px) !important;
     padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
@@ -1573,8 +1576,6 @@ body {
     margin: 0 auto !important;
   }
 
-  .ag-page .ag-page-head > h1,
-  .lb-activity-header h1,
   .lb-profile-page .lb-profile-topbar {
     display: none !important;
   }

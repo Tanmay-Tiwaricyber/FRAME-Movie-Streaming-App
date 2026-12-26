@@ -8,6 +8,7 @@ export type TrilogyEntry = {
   searchQuery: string;
   note?: string;
   tag?: 'Core' | 'Spin-off' | 'Post-credits';
+  itemId?: string;
 };
 
 export type TrilogySaga = {
@@ -16,6 +17,7 @@ export type TrilogySaga = {
   subtitle: string;
   category: 'Trilogy' | 'Saga' | 'Franchise' | 'Universe';
   accent: string;
+  autoDetected?: boolean;
   entries: TrilogyEntry[];
 };
 
@@ -209,4 +211,60 @@ export function groupItemsByTimeline(items: Item[]): TimelineEraGroup[] {
       label: `${buckets.get(key)!.length} titles`,
       items: buckets.get(key)!.sort((a, b) => (b.year || 0) - (a.year || 0)),
     }));
+}
+
+function normalizeFranchiseRoot(title: string): string {
+  return title
+    .replace(/\(\d{4}\)/g, '')
+    .replace(/[:\-–]\s*(part|chapter|vol\.?|volume|episode)\s*(\d+|[ivx]+).*$/i, '')
+    .replace(/\s+(part|chapter|vol\.?|volume)\s*(\d+|[ivx]+).*$/i, '')
+    .replace(/\s+(\d+|[ivx]{2,4})$/i, '')
+    .replace(/[:\-–]\s+.*$/, '')
+    .trim();
+}
+
+export function buildAutoCatalogTrilogies(items: Item[], existingNames: string[]): TrilogySaga[] {
+  const unique = new Map<string, Item>();
+  for (const item of items) {
+    if (!unique.has(item.id)) unique.set(item.id, item);
+  }
+
+  const existingLower = existingNames.map((n) => n.toLowerCase());
+  const groups = new Map<string, Item[]>();
+
+  for (const item of unique.values()) {
+    const root = normalizeFranchiseRoot(item.title);
+    if (root.length < 4) continue;
+    const key = root.toLowerCase();
+    if (existingLower.some((name) => name.includes(key) || key.includes(name))) continue;
+    const list = groups.get(key) || [];
+    list.push(item);
+    groups.set(key, list);
+  }
+
+  const sagas: TrilogySaga[] = [];
+  for (const [key, groupItems] of groups.entries()) {
+    if (groupItems.length < 2) continue;
+    const sorted = [...groupItems].sort((a, b) => (a.year || 9999) - (b.year || 9999) || a.title.localeCompare(b.title));
+    const displayRoot = normalizeFranchiseRoot(sorted[0].title);
+    sagas.push({
+      id: `auto-${key.replace(/[^a-z0-9]+/g, '-')}`,
+      name: `${displayRoot} Series`,
+      subtitle: 'Auto-detected from live FRAME catalog additions',
+      category: sorted.length === 3 ? 'Trilogy' : 'Franchise',
+      accent: '#38bdf8',
+      autoDetected: true,
+      entries: sorted.slice(0, 8).map((item, idx) => ({
+        part: idx + 1,
+        chronoOrder: idx + 1,
+        title: item.title,
+        year: item.year || new Date().getFullYear(),
+        searchQuery: item.title,
+        note: item.kind ? item.kind.toUpperCase() : 'Catalog release',
+        itemId: item.id,
+      })),
+    });
+  }
+
+  return sagas.slice(0, 6);
 }

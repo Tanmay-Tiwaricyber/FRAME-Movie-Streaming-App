@@ -62,3 +62,14 @@ export function extractStreamTags(name: string): string[] {
   if (/\besub|sub\b/i.test(name)) tags.push('Sub');
   return tags.slice(0, 4);
 }
+
+export function extractAudioLanguage(name: string): string {
+  if (/\bdual\s*audio\b/i.test(name)) return 'Dual Audio';
+  if (/\bhindi\b/i.test(name)) return 'Hindi';
+  if (/\benglish|eng\b/i.test(name)) return 'English';
+  if (/\btamil\b/i.test(name)) return 'Tamil';
+  if (/\btelugu\b/i.test(name)) return 'Telugu';
+  if (/\bjapanese|jpn|sub\b/i.test(name)) return 'Japanese / Sub';
+  if (/\bkorean|kor\b/i.test(name)) return 'Korean';
+  return '';
+}
