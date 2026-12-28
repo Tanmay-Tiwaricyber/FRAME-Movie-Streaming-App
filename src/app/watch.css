@@ -427,3 +427,22 @@
   border-color: rgba(56, 199, 178, 0.45);
   color: #ffffff;
 }
+
+.player-play-toggle {
+  width: 54px !important;
+  height: 54px !important;
+  background: rgba(56, 199, 178, 0.22) !important;
+  border-color: rgba(56, 199, 178, 0.55) !important;
+  color: #ffffff !important;
+}
+
+.player-settings-trigger.is-rotated {
+  background: rgba(56, 199, 178, 0.22);
+  border-color: rgba(56, 199, 178, 0.55);
+  color: #7ee8db;
+}
+
+.video-window-rotated video {
+  transform: rotate(90deg) scale(1.28);
+  transition: transform 0.28s ease;
+}

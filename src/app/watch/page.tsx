@@ -8,8 +8,8 @@ import '../remote.css';
 import {
   ArrowDownToLine, ArrowLeft, ArrowUpRight, Captions, Check, ChevronLeft, ChevronRight,
   CircleAlert, Clapperboard, Download, ExternalLink, FastForward, Keyboard, Languages, LoaderCircle,
-  Lock, Maximize2, Menu, Minimize2, Monitor, MonitorPlay, Moon, PictureInPicture2, Play,
-  Radio, RefreshCw, RotateCcw, RotateCw, SkipForward, Unlock, Users,
+  Lock, Maximize2, Menu, Minimize2, Monitor, MonitorPlay, Moon, Pause, PictureInPicture2, Play,
+  Radio, RefreshCw, RotateCcw, RotateCw, SkipForward, Smartphone, Unlock, Users,
   Volume2, VolumeX, X,
 } from 'lucide-react';
 import {
@@ -71,6 +71,8 @@ function WatchContent() {
   const [autoPlay, setAutoPlay] = useState(true);
   const [theaterMode, setTheaterMode] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isRotated, setIsRotated] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [screenLocked, setScreenLocked] = useState(false);
   const [brightness, setBrightness] = useState(1);
@@ -186,6 +188,43 @@ function WatchContent() {
     void video.play().catch(() => undefined);
     showFeedback(`Skipped Intro (+${skipIntroSeconds}s)`);
   }, [skipIntroSeconds, showFeedback]);
+  const togglePlayPause = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      void video.play().catch(() => undefined);
+      showFeedback('Play');
+    } else {
+      video.pause();
+      showFeedback('Paused');
+    }
+  }, [showFeedback]);
+
+  const toggleScreenRotate = useCallback(async () => {
+    const target = videoWindowRef.current;
+    const orientation = (typeof screen !== 'undefined' ? screen.orientation : undefined) as (ScreenOrientation & {
+      lock?: (mode: string) => Promise<void>;
+      unlock?: () => void;
+    }) | undefined;
+
+    const nextLandscape = !isRotated;
+    try {
+      if (target && !document.fullscreenElement && target.requestFullscreen && nextLandscape) {
+        await target.requestFullscreen().catch(() => undefined);
+      }
+      if (orientation?.lock) {
+        await orientation.lock(nextLandscape ? 'landscape' : 'portrait');
+        setIsRotated(nextLandscape);
+        showFeedback(nextLandscape ? 'Landscape' : 'Portrait');
+        return;
+      }
+    } catch {
+      /* fallback to CSS rotation below */
+    }
+    setIsRotated(nextLandscape);
+    showFeedback(nextLandscape ? 'Rotated 90°' : 'Normal view');
+  }, [isRotated, showFeedback]);
+
   const toggleFullscreen = useCallback(async () => {
     const target = videoWindowRef.current;
     if (!target) return;
@@ -700,7 +739,7 @@ function WatchContent() {
               <span>UPSTREAM PLAYER <i/></span>
             </div>
           </div>
-          <div className="video-window" ref={videoWindowRef}>
+          <div className={`video-window ${isRotated ? 'video-window-rotated' : ''}`} ref={videoWindowRef}>
             <video
               ref={videoRef}
               key={playerUrl}
@@ -730,7 +769,8 @@ function WatchContent() {
               }}
               onLoadedMetadata={syncVideoAudioTracks}
               onTimeUpdate={handleVideoTimeUpdate}
-              onPause={() => persistProgress(true)}
+              onPlay={() => setIsPlaying(true)}
+              onPause={() => { setIsPlaying(false); persistProgress(true); }}
               onVolumeChange={() => { if (videoRef.current) setIsMuted(videoRef.current.muted); }}
               onEnded={handleVideoEnded}
             />
@@ -757,8 +797,11 @@ function WatchContent() {
             </div>
 
             {!screenLocked && (
-              <div className="player-quick-controls" aria-label="Seek controls">
+              <div className="player-quick-controls" aria-label="Playback and seek controls">
                 <button type="button" className="player-skip-button" aria-label="Rewind 10 seconds" title="Back 10 seconds (J)" onClick={() => jumpPlayback(-10)}><RotateCcw size={21}/><span>10</span></button>
+                <button type="button" className="player-skip-button player-play-toggle" aria-label={isPlaying ? 'Pause video' : 'Play video'} title={isPlaying ? 'Pause (Space)' : 'Play (Space)'} onClick={togglePlayPause}>
+                  {isPlaying ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
+                </button>
                 <button type="button" className="player-skip-button" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)" onClick={() => jumpPlayback(10)}><RotateCw size={21}/><span>10</span></button>
               </div>
             )}
@@ -813,16 +856,28 @@ function WatchContent() {
                     <span>Unlock</span>
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    className="player-settings-trigger"
-                    aria-expanded={settingsOpen}
-                    aria-label="Open player menu"
-                    onClick={() => setSettingsOpen((value) => !value)}
-                  >
-                    {settingsOpen ? <X size={17} /> : <Menu size={17} />}
-                    <span>Menu</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className={`player-settings-trigger ${isRotated ? 'is-rotated' : ''}`}
+                      aria-label="Rotate screen"
+                      title="Rotate screen"
+                      onClick={() => void toggleScreenRotate()}
+                    >
+                      <Smartphone size={16} />
+                      <span>Rotate</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="player-settings-trigger"
+                      aria-expanded={settingsOpen}
+                      aria-label="Open player menu"
+                      onClick={() => setSettingsOpen((value) => !value)}
+                    >
+                      {settingsOpen ? <X size={17} /> : <Menu size={17} />}
+                      <span>Menu</span>
+                    </button>
+                  </>
                 )}
               </div>
               {settingsOpen && !screenLocked && <div className="player-settings-menu ag-curated-player-menu" role="group" aria-label="Player controls and settings">
@@ -831,6 +886,9 @@ function WatchContent() {
                   <button type="button" onClick={() => { void toggleFullscreen(); setSettingsOpen(false); }}>
                     {isFullscreen ? <Minimize2 size={15}/> : <Maximize2 size={15}/>}
                     <span>{isFullscreen ? 'Exit Full' : 'Fullscreen'}</span>
+                  </button>
+                  <button type="button" onClick={() => { void toggleScreenRotate(); setSettingsOpen(false); }}>
+                    <Smartphone size={15}/><span>{isRotated ? 'Portrait' : 'Rotate'}</span>
                   </button>
                   <button type="button" onClick={() => { void togglePiP(); setSettingsOpen(false); }}>
                     <PictureInPicture2 size={15}/><span>PiP</span>
