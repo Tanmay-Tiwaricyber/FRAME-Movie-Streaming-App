@@ -4150,7 +4150,9 @@ body {
    ========================================================================== */
 .md-shell {
   width: 100%;
+  max-width: 100%;
   min-height: 100vh;
+  overflow-x: hidden;
   background: var(--jh-bg);
   color: var(--jh-text);
   padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px));
@@ -4292,28 +4294,32 @@ body {
 /* 3. Actions */
 .md-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
 }
 
 .md-pill-white {
-  flex: 1 1 180px;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 46px;
-  padding: 0 20px;
+  padding: 0 14px;
   border-radius: 999px;
   border: 0;
   background: #ffffff;
   color: #09090b;
-  font: 700 14px var(--jh-font-sans);
+  font: 700 13px var(--jh-font-sans);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   cursor: pointer;
   text-decoration: none;
   position: relative;
   overflow: hidden;
+  white-space: nowrap;
 }
 
 :root[data-theme='light'] .md-pill-white {
@@ -4348,8 +4354,9 @@ body {
 }
 
 .md-pill-secondary {
+  flex: 0 0 auto;
   min-height: 46px;
-  padding: 0 16px;
+  padding: 0 14px;
   border-radius: 999px;
   border: 1px solid var(--jh-border-strong);
   background: var(--jh-surface);
@@ -4358,11 +4365,13 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .md-plus-btn {
+  flex: 0 0 46px;
   width: 46px;
   height: 46px;
   min-width: 46px;
@@ -4409,6 +4418,9 @@ body {
 
 /* Cards */
 .md-card {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding: 18px;
   border-radius: 18px;
   background: var(--jh-bg-elevated);
@@ -4826,19 +4838,25 @@ body {
 
 .md-versions-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+  width: 100%;
+  min-width: 0;
 }
 
 .md-version-item {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
   min-height: 54px;
   padding: 10px 12px;
   border-radius: 14px;
   background: var(--jh-surface);
   border: 1px solid var(--jh-border);
   text-decoration: none;
+  overflow: hidden;
   transition: border-color 0.16s ease, transform 0.16s ease;
 }
 
@@ -4856,15 +4874,17 @@ body {
 .md-version-copy {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
 }
 
 .md-version-copy strong {
-  display: block;
-  font: 600 13px/1.3 var(--jh-font-sans);
-  color: var(--jh-text);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-word;
+  font: 600 13px/1.35 var(--jh-font-sans);
+  color: var(--jh-text);
 }
 
 .md-version-copy span {
