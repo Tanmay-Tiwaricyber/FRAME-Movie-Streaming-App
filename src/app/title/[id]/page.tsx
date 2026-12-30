@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  ArrowLeft, Check, ChevronDown, ChevronUp, Copy, ExternalLink, Eye, EyeOff,
-  FolderPlus, LoaderCircle, Play, Plus, Share2, Star, Tv, X,
+  ArrowLeft, Check, ChevronDown, ChevronRight, ChevronUp, Copy, ExternalLink, Eye, EyeOff,
+  Film, FolderPlus, LoaderCircle, Play, Plus, Share2, Star, Tv, X,
 } from 'lucide-react';
 import { PosterCard } from '@/components/PosterCard';
 import type { Detail, Item } from '@/lib/types';
@@ -270,11 +270,6 @@ export default function TitlePage() {
     }
   }
 
-  const officialPlayableUrl = useMemo(() => {
-    const candidate = providers.find((p) => p.type === 'stream' || p.type === 'free');
-    return candidate && justWatchLink ? justWatchLink : '';
-  }, [providers, justWatchLink]);
-
   if (!detail) {
     if (error) {
       return (
@@ -322,9 +317,15 @@ export default function TitlePage() {
   if (detail.year) metaParts.push(String(detail.year));
   if (meta.runtime) metaParts.push(meta.runtime);
 
-  const showOfficialResume = !!officialPlayableUrl && !!progress && progress.currentTime > 15;
+  const firstGroup = detail.groups?.[0]?.k;
+  const watchHref = progress?.groupKey
+    ? `/watch?id=${encodeURIComponent(id)}&group=${encodeURIComponent(progress.groupKey)}&ep=${progress.episodeIndex}`
+    : firstGroup
+      ? `/watch?id=${encodeURIComponent(id)}&group=${encodeURIComponent(firstGroup)}`
+      : '';
+  const hasResume = !!watchHref && !!progress && progress.currentTime > 15;
   const progressPct =
-    showOfficialResume && progress.duration > 0
+    hasResume && progress.duration > 0
       ? Math.min(100, Math.max(5, Math.round((progress.currentTime / progress.duration) * 100)))
       : 0;
 
@@ -418,32 +419,31 @@ export default function TitlePage() {
       <div className="md-body">
         {/* 3. Actions */}
         <section className="md-actions" aria-label="Primary actions">
-          {showOfficialResume ? (
-            <>
-              <a
-                href={officialPlayableUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="md-pill-white md-resume-pill"
-              >
-                <span className="md-resume-label">
-                  <Play size={16} fill="currentColor" /> Resume ({formatPlaybackTime(progress.currentTime)})
+          {watchHref ? (
+            <Link href={watchHref} className={`md-pill-white ${hasResume ? 'md-resume-pill' : ''}`}>
+              <span className="md-resume-label">
+                <Play size={16} fill="currentColor" />{' '}
+                {hasResume
+                  ? `Resume (${formatPlaybackTime(progress.currentTime)})`
+                  : detail.kind === 'series'
+                    ? 'Choose an episode'
+                    : 'Watch now'}
+              </span>
+              {progressPct > 0 && (
+                <span className="md-resume-bar" aria-hidden="true">
+                  <span style={{ width: `${progressPct}%` }} />
                 </span>
-                {progressPct > 0 && (
-                  <span className="md-resume-bar" aria-hidden="true">
-                    <span style={{ width: `${progressPct}%` }} />
-                  </span>
-                )}
-              </a>
-              <button type="button" className="md-pill-secondary" onClick={() => void openTrailer()}>
-                <Tv size={16} /> Trailer
-              </button>
-            </>
+              )}
+            </Link>
           ) : (
-            <button type="button" className="md-pill-white" onClick={() => void openTrailer()}>
-              <Play size={16} fill="currentColor" /> Watch trailer
-            </button>
+            <span className="md-pill-white md-pill-disabled">
+              <Film size={16} /> No source available
+            </span>
           )}
+
+          <button type="button" className="md-pill-secondary" onClick={() => void openTrailer()}>
+            <Tv size={16} /> Watch trailer
+          </button>
 
           <button
             type="button"
@@ -663,6 +663,39 @@ export default function TitlePage() {
             </div>
           ) : (
             <p className="md-providers-empty">No similar titles found right now.</p>
+          )}
+        </section>
+
+        {/* 9. Available to watch (Versions) */}
+        <section className="md-card md-versions-card" aria-label="Available versions">
+          <div className="md-card-head">
+            <h2>Available to watch</h2>
+            <span className="md-region-tag">{detail.groups?.length || 0} OPTIONS</span>
+          </div>
+          {detail.groups?.length ? (
+            <div className="md-versions-list">
+              {detail.groups.map((group, index) => (
+                <Link
+                  key={group.k}
+                  className="md-version-item"
+                  href={`/watch?id=${encodeURIComponent(id)}&group=${encodeURIComponent(group.k)}`}
+                >
+                  <span className="md-version-num">{String(index + 1).padStart(2, '0')}</span>
+                  <div className="md-version-copy">
+                    <strong>{group.head || displayTitle}</strong>
+                    <span>
+                      {group.season ? `Season ${group.season} · ` : ''}
+                      {group.quality || 'Available'}
+                      {group.size ? ` · ${group.size}` : ''}
+                    </span>
+                  </div>
+                  <span className="md-version-play"><Play size={13} fill="currentColor" /></span>
+                  <ChevronRight size={16} className="md-version-chev" />
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <p className="md-providers-empty">No playable versions listed right now.</p>
           )}
         </section>
       </div>
