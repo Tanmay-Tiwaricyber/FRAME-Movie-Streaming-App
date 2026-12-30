@@ -17,6 +17,7 @@ import {
   getTitleProgress,
   saveWatchProgress,
 } from '@/lib/watchProgress';
+import { getTitleStatus, setTitleStatus } from '@/lib/watchlistStore';
 import { extractAudioLanguage, extractStreamTags, parseSubtitleFile, type SubtitleCue } from '@/lib/subtitles';
 
 type Host = { id: string; name: string; k: string };
@@ -108,6 +109,7 @@ function WatchContent() {
   const touchSwipeRef = useRef<{ startY: number; side: 'left' | 'right'; startVal: number } | null>(null);
   const lastSavedAtRef = useRef<number>(0);
   const syncAppliedRef = useRef(false);
+  const completedMarkedRef = useRef(false);
 
   const episodeLabel = useCallback(
     (episode: Episode, index: number) => episode.ep ? `Episode ${episode.ep}` : episodes.length > 1 ? `Part ${index + 1}` : 'Feature',
@@ -648,6 +650,17 @@ function WatchContent() {
       return;
     }
 
+    if (
+      titleId &&
+      !completedMarkedRef.current &&
+      Number.isFinite(video.duration) &&
+      video.duration > 0 &&
+      video.currentTime / video.duration >= 0.9
+    ) {
+      completedMarkedRef.current = true;
+      setTitleStatus(titleId, 'completed');
+    }
+
     setShowSkipIntro(!introSkipped && video.currentTime >= 3 && video.currentTime <= 180);
     if (
       hasNextEpisode &&
@@ -769,7 +782,12 @@ function WatchContent() {
               }}
               onLoadedMetadata={syncVideoAudioTracks}
               onTimeUpdate={handleVideoTimeUpdate}
-              onPlay={() => setIsPlaying(true)}
+              onPlay={() => {
+                setIsPlaying(true);
+                if (titleId && getTitleStatus(titleId) !== 'completed') {
+                  setTitleStatus(titleId, 'watching');
+                }
+              }}
               onPause={() => { setIsPlaying(false); persistProgress(true); }}
               onVolumeChange={() => { if (videoRef.current) setIsMuted(videoRef.current.muted); }}
               onEnded={handleVideoEnded}
