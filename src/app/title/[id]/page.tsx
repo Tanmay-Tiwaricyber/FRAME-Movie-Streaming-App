@@ -401,24 +401,70 @@ export default function TitlePage() {
         </div>
 
         <div className="md-hero-overlay">
-          <h1>{displayTitle}</h1>
-          {(meta.rating || metaParts.length > 0) && (
-            <div className="md-hero-meta">
-              {meta.rating && (
-                <span className="md-rating-inline">
-                  <Star size={14} fill="currentColor" /> {meta.rating}
-                </span>
+          <div className="md-hero-lockup">
+            {poster && (
+              <div className="md-hero-poster" aria-hidden="true">
+                <img src={poster} alt={`${displayTitle} poster`} />
+              </div>
+            )}
+            <div className="md-hero-info">
+              <h1>{displayTitle}</h1>
+              {(meta.rating || metaParts.length > 0) && (
+                <div className="md-hero-meta">
+                  {meta.rating && (
+                    <span className="md-rating-inline">
+                      <Star size={14} fill="currentColor" /> {meta.rating}
+                    </span>
+                  )}
+                  {meta.rating && metaParts.length > 0 && <span aria-hidden="true">·</span>}
+                  {metaParts.length > 0 && <span>{metaParts.join(' · ')}</span>}
+                </div>
               )}
-              {meta.rating && metaParts.length > 0 && <span aria-hidden="true">·</span>}
-              {metaParts.length > 0 && <span>{metaParts.join(' · ')}</span>}
+
+              <div className="md-actions md-actions-desktop" aria-label="Primary actions">
+                {watchHref ? (
+                  <Link href={watchHref} className={`md-pill-white ${hasResume ? 'md-resume-pill' : ''}`}>
+                    <span className="md-resume-label">
+                      <Play size={16} fill="currentColor" />{' '}
+                      {hasResume
+                        ? `Resume (${formatPlaybackTime(progress.currentTime)})`
+                        : detail.kind === 'series'
+                          ? 'Choose an episode'
+                          : 'Watch now'}
+                    </span>
+                    {progressPct > 0 && (
+                      <span className="md-resume-bar" aria-hidden="true">
+                        <span style={{ width: `${progressPct}%` }} />
+                      </span>
+                    )}
+                  </Link>
+                ) : (
+                  <span className="md-pill-white md-pill-disabled">
+                    <Film size={16} /> No source available
+                  </span>
+                )}
+
+                <button type="button" className="md-pill-secondary" onClick={() => void openTrailer()}>
+                  <Tv size={16} /> Watch trailer
+                </button>
+
+                <button
+                  type="button"
+                  className={`md-plus-btn ${saved || inAnyFolder ? 'is-active' : ''}`}
+                  aria-label="Add to watchlist or folders"
+                  onClick={() => setSheetOpen(true)}
+                >
+                  {saved || inAnyFolder ? <Check size={20} /> : <Plus size={20} />}
+                </button>
+              </div>
             </div>
-          )}
+          </div>
         </div>
       </section>
 
       <div className="md-body">
-        {/* 3. Actions */}
-        <section className="md-actions" aria-label="Primary actions">
+        {/* 3. Actions (Mobile) */}
+        <section className="md-actions md-actions-mobile" aria-label="Primary actions">
           {watchHref ? (
             <Link href={watchHref} className={`md-pill-white ${hasResume ? 'md-resume-pill' : ''}`}>
               <span className="md-resume-label">
